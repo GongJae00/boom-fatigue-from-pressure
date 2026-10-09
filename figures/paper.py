@@ -262,7 +262,7 @@ def validation():
     sizes = sorted(draws.calibration_runs.unique())
     spacing = sizes[1] - sizes[0]
     passing = summary[summary.calibration_runs == BUDGET_RUNS].pass_rate_30
-    b.text(BUDGET_RUNS, high - 0.02, f"{100 * passing.min():.0f}–{100 * passing.max():.0f} % of\n30-draw sets pass",
+    b.text(BUDGET_RUNS, high - 0.02, f"$K$ = {BUDGET_RUNS}: {100 * passing.min():.0f}–{100 * passing.max():.0f} % of 30-draw sets pass",
            ha="center", va="top", fontsize=7)
     for level in (0.8, 1.2):
         b.axhline(level, color=MUTED, lw=0.5, ls=(0, (1, 1.5)), zorder=1)
@@ -375,7 +375,7 @@ def table1():
     out = ROOT / "paper" / "tables"
     out.mkdir(parents=True, exist_ok=True)
     pd.DataFrame(table, columns=["Model", "Output", "Form at a fixed pose", "In-range R²", "Strain gain γ",
-                              "Damage gain d5", "278 kg", "Run 6"]).to_csv(
+                              "Damage gain d_{5}", "278 kg", "Run 6"]).to_csv(
         out / "table1.csv", index=False)
 
 
