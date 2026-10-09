@@ -1,0 +1,4 @@
+models,points,rho
+"direct, five backbones",15,0.8642857142857141
+backbone medians,5,0.7
+"direct, five backbones, run 6 in the sweep",15,0.7999999999999999

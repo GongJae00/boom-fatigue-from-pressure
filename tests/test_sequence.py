@@ -1,0 +1,209 @@
+"""The sequence stage: its validation draw, its scorer and M0 counterpart, the output form of the statics-form head and
+of the two controls, the encoder layer without LayerNorm, and the seeding of the networks' initial weights."""
+import os
+import subprocess
+import sys
+from dataclasses import replace
+from pathlib import Path
+
+import numpy as np
+import pandas as pd
+import pytest
+import torch
+from torch import nn
+
+from conftest import deviation_from_affine, untrained
+from damage.miner import damage_table
+from damage.ratio import ratio
+from data.runs import RUN6
+from sequence.networks import EncoderLayerWithoutNorm
+from sequence.ratio import fold_row, m0_predictions, training_supply_runs
+from sequence.scaling import deficit_explained, scaled, sweep_runs
+from sequence.table import backbone_table
+from sequence.train import FOLDS, SEEDS, VALIDATION_RUNS, fold_runs, training_runs
+from strain.map import calibrate
+
+ROOT = Path(__file__).resolve().parents[1]
+
+
+@pytest.mark.parametrize("fold", FOLDS)
+def test_validation_draw_is_stratified_and_keeps_small_payloads_in_training(study, fold):
+    """Per seed: eight validation runs from the training pool, split over the payloads with at least three runs in the
+    pool in proportion to their runs (within one run), none from a smaller payload (148 kg keeps both its runs in
+    training); training and validation partition the pool."""
+    pool, held, _ = fold_runs(study.payload, fold)
+    counts = {P: int(np.sum(study.payload[pool] == P)) for P in set(study.payload[pool])}
+    eligible = {P: n for P, n in counts.items() if n >= 3}
+    for seed in SEEDS:
+        training, validation = training_runs(study.payload, fold, seed)
+        assert len(validation) == VALIDATION_RUNS
+        assert sorted(training + validation) == sorted(pool)
+        for P, n in counts.items():
+            drawn = int(np.sum(study.payload[validation] == P))
+            if P in eligible:
+                assert abs(drawn - VALIDATION_RUNS * n / sum(eligible.values())) < 1
+            else:
+                assert drawn == 0
+
+
+def test_m0_per_seed_is_fitted_on_the_training_runs_only(study, design):
+    """M0's counterpart of each sequence model is fitted on that seed's training runs: changing the validation runs'
+    strain leaves its prediction unchanged, and it differs from M0 fitted on the whole pool."""
+    fold, seed = 278, 20
+    training, validation = training_runs(study.payload, fold, seed)
+    held = fold_runs(study.payload, fold)[1][:3]
+    predicted = m0_predictions(study, design, fold, seed)
+    disturbed = replace(design, sums=[dict(r, sy=2 * r["sy"], Szy=2 * r["Szy"]) if i in validation else r
+                                      for i, r in enumerate(design.sums)])
+    refit = calibrate(disturbed, training)
+    whole_pool = calibrate(design, training + validation)
+    for i in held:
+        assert np.array_equal(predicted[i], refit(i))
+        assert not np.allclose(predicted[i], whole_pool(i))
+
+
+def test_scorer_on_held_out_m0(study, design, measured):
+    """M0 of the 180 kg fold, fitted on the training runs of seed 20, scores as its row of results/sequence/ratio.csv:
+    lift-boom R^2 0.901 and four-gauge damage ratio 0.901 (m = 3) and 0.927 (m = 5) at fc 5 Hz, 0.989 for run 6 alone. M0's prediction is computed from the data, so no stored prediction is needed. The tolerance
+    holds with one BLAS thread, the condition under which the tests are run."""
+    held = np.flatnonzero(study.payload == 180).tolist()
+    run6 = next(i for i, r in enumerate(study.runs) if r.name.startswith(RUN6))
+    predicted = m0_predictions(study, design, 180, 20)
+    D_pred = np.full(measured.shape, np.nan)
+    D_pred[held] = [damage_table(predicted[i]) for i in held]
+    row = fold_row(study, measured, predicted, D_pred, held, run6, training_supply_runs(study, held, held))
+    expected = dict(R2_lift=0.901146086481719, all_m3=0.9012045308084896, lift_m3=0.8984557227992697,
+                    all_m5=0.9266852541286538, lift_m5=0.9259562085402903, run6_all_m5=0.9888279111506525,
+                    all_m5_training_supply=0.9218566620705356)
+    assert row["runs"] == 44
+    assert np.allclose([row[k] for k in expected], list(expected.values()), rtol=0, atol=1e-12)
+
+
+def test_sweep_runs_leave_out_run6_unless_asked(study):
+    """The reported pressure-scaling sweep draws its twelve 180 kg runs without run 6; the set fixed before the sweep,
+    on which the ranking threshold was set, draws from the same runs with run 6 allowed and contains it."""
+    run6 = next(i for i, r in enumerate(study.runs) if r.name.startswith(RUN6))
+    reported, with_run6 = sweep_runs(study), sweep_runs(study, with_run6=True)
+    assert len(reported) == len(with_run6) == 12
+    assert run6 not in reported and run6 in with_run6
+    assert all(study.payload[i] == 180 for i in reported + with_run6)
+
+
+def test_training_supply_runs_278kg(study, design, measured):
+    """On the 278 kg fold, 18 of the 33 held-out runs are step runs at 90 bar, a supply pressure of the training step
+    runs; the 13 step runs at 100-130 bar and the two trajectory runs are left out. M0 of seed 20 scores 1.002 over the
+    18 (results/sequence/ratio.csv, all_m5_training_supply)."""
+    held = np.flatnonzero(study.payload == 278).tolist()
+    supply_runs = training_supply_runs(study, held, held)
+    predicted = m0_predictions(study, design, 278, 20)
+    D_pred = np.full(measured.shape, np.nan)
+    D_pred[supply_runs] = [damage_table(predicted[i]) for i in supply_runs]
+    assert len(supply_runs) == 18
+    assert np.isclose(ratio(D_pred, measured, supply_runs, slice(None), 5, 5), 1.002041495491103, rtol=0, atol=1e-12)
+
+
+def test_backbone_table_from_stored_scores():
+    """Table 1 from results/sequence/: of its rows only Chronos-2 with a direct output fails the in-range gate (M0's
+    seed-median lift R^2 on the 95 and 180 kg folds, 0.917 and 0.893, minus 0.02); the LSTM head's 278 kg four-gauge
+    m = 5 ratio spans 0.919-0.967 over seeds; M0's d5 is 1."""
+    T = backbone_table().set_index("model")
+    assert T.index[~T.in_range_gate].tolist() == ["chronos2"]
+    assert np.allclose(T.loc["lstm_head", ["ratio_278kg_m5_min", "ratio_278kg_m5_max"]].astype(float),
+                       [0.919, 0.967], rtol=0, atol=5e-4)
+    assert T.loc["M0", "d5_mean"] == 1
+
+
+def test_deficit_share_covers_the_five_direct_backbones():
+    """results/sequence/scaling_deficit.csv, recomputed from the stored sweeps and ratios, has one row for each direct
+    backbone per sweep; the share of the 278 kg lift-boom m = 5 deficit that the sweep explains at s = 1.3 runs from
+    0.597 (LSTM) to 0.774 (Mamba-2) on the reported sweep and from 0.339 to 0.713 on the first one."""
+    stored = pd.read_csv(ROOT / "results" / "sequence" / "scaling_deficit.csv")
+    shares = dict(transformer=0.598, lstm=0.597, mamba2=0.774, lti_ssm=0.632, relu_tcn=0.752)
+    for sweep in ("reselected", "first, run 6 allowed"):
+        T = deficit_explained(sweep)
+        S = stored[stored.sweep == sweep]
+        assert T.model.tolist() == S.model.tolist() == list(shares)
+        assert np.allclose(S.drop(columns=["sweep", "model"]), T.drop(columns=["sweep", "model"]), rtol=0, atol=1e-12)
+    assert np.allclose(deficit_explained().deficit_explained_m5, list(shares.values()), rtol=0, atol=5e-4)
+    first = deficit_explained("first, run 6 allowed").deficit_explained_m5
+    assert np.allclose([first.min(), first.max()], [0.339, 0.713], rtol=0, atol=5e-4)
+
+
+@pytest.mark.parametrize("model_name", ["lstm_head", "transformer_bounded_head"])
+def test_statics_head_is_affine_in_pressure_magnitude(model_name):
+    """The head's gains and pose term read only the angles and p/|p|, so scaling the pressures leaves them unchanged
+    and the output y = sum_i (p_i/s_i) g_i + h moves in proportion: y(1.6p) - y(p) = 2 (y(1.3p) - y(p))."""
+    model, x = untrained(model_name)
+    context = model.context_channels
+    assert np.allclose(model.inputs(scaled(x, 1.7))[:, :context], model.inputs(x)[:, :context], rtol=0, atol=1e-12)
+    assert deviation_from_affine(model_name) < 1e-5
+
+
+@pytest.mark.parametrize("model_name", ["lstm_magnitude_head", "transformer_bounded_magnitude_head"])
+def test_control_a_gains_depend_on_pressure_magnitude(model_name):
+    """Control (A) adds |p| to the gains' context, so its output is no longer affine in the pressure magnitude."""
+    model, x = untrained(model_name)
+    context = model.context_channels
+    assert not np.allclose(model.inputs(scaled(x, 1.7))[:, :context], model.inputs(x)[:, :context])
+    assert deviation_from_affine(model_name) > 0.01
+
+
+@pytest.mark.parametrize("model_name", ["lstm_revin", "transformer_revin"])
+def test_control_b_is_proportional_to_pressure(model_name):
+    """Control (B) has no additive pose term: y(1.3p) = 1.3 y(p)."""
+    model, x = untrained(model_name)
+    y, y_scaled = model.strain(x), model.strain(scaled(x, 1.3))
+    assert np.abs(y_scaled - 1.3 * y).max() / np.abs(y).max() < 1e-5
+
+
+def test_layer_without_layernorm_is_the_encoder_layer_with_identity_norms():
+    """In training, with the same dropout draws, the layer equals nn.TransformerEncoderLayer whose two LayerNorms are
+    replaced by the identity (the definition the reported models were trained with)."""
+    torch.manual_seed(0)
+    layer = EncoderLayerWithoutNorm(64, 4, 128, dropout=0.1, batch_first=True, norm_first=True)
+    reference = nn.TransformerEncoderLayer(64, 4, 128, dropout=0.1, batch_first=True, norm_first=True)
+    reference.load_state_dict(layer.state_dict(), strict=False)
+    reference.norm1, reference.norm2 = nn.Identity(), nn.Identity()
+    x = torch.randn(8, 32, 64)
+    torch.manual_seed(1)
+    y = layer(x)
+    torch.manual_seed(1)
+    assert torch.equal(y, reference(x))
+
+
+def test_transformer_without_layernorm_leaves_other_models_unchanged():
+    """Its prediction without gradients (the fused-kernel condition of nn.MultiheadAttention) equals the one with
+    gradients, and building and running it changes neither PyTorch's global attention setting nor the standard
+    Transformer's prediction."""
+    standard, x = untrained("transformer")
+    before = standard.strain(x)
+    model, _ = untrained("transformer_no_layernorm")
+    with torch.no_grad():
+        without_gradients = model(torch.tensor(model.inputs(x)[None, :512], dtype=torch.float32))
+    with_gradients = model(torch.tensor(model.inputs(x)[None, :512], dtype=torch.float32)).detach()
+    assert torch.equal(without_gradients, with_gradients)
+    assert torch.backends.mha.get_fastpath_enabled()
+    assert np.array_equal(standard.strain(x), before)
+
+
+INITIAL_WEIGHTS = """
+import hashlib, sys, torch
+torch.manual_seed(int(sys.argv[1]))
+from sequence.models import MODELS
+for name in ("transformer", "lstm"):
+    print(name, hashlib.sha256(b"".join(p.detach().numpy().tobytes() for p in MODELS[name]().parameters())).hexdigest())
+"""
+
+
+def initial_weights(seed):
+    """Fingerprints of the Transformer's and the LSTM's initial weights, seeded in a fresh process before the stage is
+    imported, as `sequence.train` seeds before it builds a model. Seeding at import would make every seed equal."""
+    out = subprocess.run([sys.executable, "-c", INITIAL_WEIGHTS, str(seed)], capture_output=True, text=True,
+                         check=True, cwd=ROOT, env={**os.environ, "PYTHONPATH": str(ROOT)}).stdout
+    return dict(line.split() for line in out.splitlines())
+
+
+def test_seed_sets_initial_weights():
+    first, again, other = initial_weights(20), initial_weights(20), initial_weights(21)
+    assert first == again
+    assert all(first[name] != other[name] for name in ("transformer", "lstm"))

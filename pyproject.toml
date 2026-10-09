@@ -1,0 +1,23 @@
+[project]
+name = "boom-fatigue-from-pressure"
+version = "0.1.0"
+description = "Boom fatigue damage of the PATU655 crane from cylinder pressures and boom angles"
+requires-python = ">=3.12"
+dependencies = [
+    "numpy",
+    "pandas",
+    "scipy",
+    "rainflow",
+    "matplotlib",
+    "torch==2.14.1",
+]
+
+[dependency-groups]
+dev = ["pytest", "scikit-learn"]
+
+[tool.uv]
+package = false
+
+[tool.pytest.ini_options]
+pythonpath = ["."]
+testpaths = ["tests"]

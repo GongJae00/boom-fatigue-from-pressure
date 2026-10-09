@@ -1,0 +1,9 @@
+lab/
+.venv/
+__pycache__/
+*.pyc
+.pytest_cache/
+~$*
+
+# The manuscript and its figures are private until publication; figures/ regenerates the figures.
+paper/
