@@ -96,19 +96,19 @@ def training_runs(payload, fold, seed):
     return [i for i in pool if i not in validation], validation
 
 
-def standardised_model(model_name, seed, fold, run_channels, run_strain, payload):
-    """The untrained model, its initial weights drawn after torch.manual_seed(seed), with the statistics of its
-    training runs; and every run's network inputs and standardised strain."""
+def standardised_model(make_model, seed, fold, run_channels, run_strain, payload):
+    """The untrained model make_model(), its initial weights drawn after torch.manual_seed(seed), with the statistics of
+    its training runs; and every run's network inputs and standardised strain."""
     torch.manual_seed(seed)
-    model = MODELS[model_name]()
+    model = make_model()
     training, _ = training_runs(payload, fold, seed)
     model.standardise_on([run_channels[i] for i in training], [run_strain[i] for i in training])
     return model, [model.inputs(x) for x in run_channels], [model.standardised_strain(y) for y in run_strain]
 
 
-def train(model, seed, fold, inputs, target, payload, device):
-    """Fit a standardised model on one fold on `device`; returns the stored record (see the module docstring) and the
-    best state dict."""
+def train(model, seed, fold, inputs, target, payload, device, steps=STEPS):
+    """Fit a standardised model on one fold on `device` for `steps` steps (another number only in sequence.sensitivity);
+    returns the stored record (see the module docstring) and the best state dict."""
     _, held, key = fold_runs(payload, fold)
     training, validation = training_runs(payload, fold, seed)
     rng = np.random.default_rng([seed, key, 1])
@@ -124,8 +124,8 @@ def train(model, seed, fold, inputs, target, payload, device):
 
     # The windows of every step, drawn before training in the order the steps use them: per step the 64 runs, then
     # each window's start. Stored as the window's first row in the device array, [step, window].
-    window_rows = np.empty((STEPS, BATCH), dtype=np.int64)
-    for step in range(STEPS):
+    window_rows = np.empty((steps, BATCH), dtype=np.int64)
+    for step in range(steps):
         runs = rng.choice(training, BATCH, p=lengths / lengths.sum())
         window_rows[step] = first[runs] + rng.integers(0, run_lengths[runs] - window)
     window_rows = torch.from_numpy(window_rows).to(device)
@@ -134,7 +134,7 @@ def train(model, seed, fold, inputs, target, payload, device):
     model.to(device)
     optimiser = torch.optim.AdamW(model.parameters(), lr=LEARNING_RATE, weight_decay=WEIGHT_DECAY)
     best, best_state, history, t0 = np.inf, None, [], time.time()
-    for step in range(1, STEPS + 1):
+    for step in range(1, steps + 1):
         model.train()
         samples = window_rows[step - 1, :, None] + positions
         loss = nn.functional.mse_loss(model(all_inputs[samples]), all_target[samples])
@@ -158,11 +158,13 @@ def train(model, seed, fold, inputs, target, payload, device):
     return record, best_state
 
 
-def job(model_name, seed, fold, study, run_channels, run_strain, fingerprint, device):
+def job(model_name, seed, fold, study, run_channels, run_strain, fingerprint, device, make_model=None, steps=STEPS):
+    """Train MODELS[model_name], or make_model() stored under model_name, on one seed and fold."""
     name = f"{model_name}_s{seed}_P{fold}"
     t0 = time.time()
-    model, inputs, target = standardised_model(model_name, seed, fold, run_channels, run_strain, study.payload)
-    record, state = train(model, seed, fold, inputs, target, study.payload, device)
+    model, inputs, target = standardised_model(make_model or MODELS[model_name], seed, fold, run_channels, run_strain,
+                                               study.payload)
+    record, state = train(model, seed, fold, inputs, target, study.payload, device, steps)
     np.savez_compressed(models_dir() / f"{name}.npz", **record, channel_fingerprint=fingerprint)
     torch.save(dict(state_dict=state, channel_fingerprint=fingerprint, device=device.type), models_dir() / f"{name}.pt")
     best = record["history"][np.argmin(record["history"][:, 3])]

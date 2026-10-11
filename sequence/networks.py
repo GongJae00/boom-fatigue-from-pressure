@@ -48,18 +48,19 @@ class EncoderLayerWithoutNorm(nn.TransformerEncoderLayer):
 
 class PatchTransformer(nn.Module):
     """PatchTST-style encoder: each token embeds 16 consecutive samples of every channel; learned position
-    embeddings, three pre-norm encoder layers (width 64, 4 attention heads, feed-forward 128, dropout 0.1), and a
-    linear readout of each token back to its 16 samples. With layer_norm=False the encoder layers have no LayerNorm
-    (EncoderLayerWithoutNorm); the parameters are initialised from the same random draws."""
+    embeddings, three pre-norm encoder layers (width 64, 4 attention heads, feed-forward twice the width, dropout 0.1),
+    and a linear readout of each token back to its 16 samples. With layer_norm=False the encoder layers have no
+    LayerNorm (EncoderLayerWithoutNorm); the parameters are initialised from the same random draws. Another width is
+    used only by sequence.sensitivity."""
 
-    def __init__(self, channels, outputs, layer_norm=True):
+    def __init__(self, channels, outputs, layer_norm=True, width=64):
         super().__init__()
-        self.embed = nn.Linear(channels * PATCH, 64)
-        self.position = nn.Parameter(torch.zeros(WINDOW["transformer"] // PATCH, 64))
+        self.embed = nn.Linear(channels * PATCH, width)
+        self.position = nn.Parameter(torch.zeros(WINDOW["transformer"] // PATCH, width))
         encoder_layer = nn.TransformerEncoderLayer if layer_norm else EncoderLayerWithoutNorm
-        layer = encoder_layer(64, 4, 128, dropout=0.1, batch_first=True, norm_first=True)
+        layer = encoder_layer(width, 4, 2 * width, dropout=0.1, batch_first=True, norm_first=True)
         self.encoder = nn.TransformerEncoder(layer, 3, enable_nested_tensor=False)  # three copies of `layer`
-        self.readout = nn.Linear(64, outputs * PATCH)
+        self.readout = nn.Linear(width, outputs * PATCH)
         self.outputs = outputs
 
     def tokens(self, x):
@@ -80,12 +81,13 @@ class PatchTransformer(nn.Module):
 
 
 class BiLSTM(nn.Module):
-    """Two bidirectional LSTM layers of 64 units per direction and a linear readout of each time step."""
+    """Two bidirectional LSTM layers of 64 units per direction (another width only in sequence.sensitivity) and a linear
+    readout of each time step."""
 
-    def __init__(self, channels, outputs):
+    def __init__(self, channels, outputs, width=64):
         super().__init__()
-        self.lstm = nn.LSTM(channels, 64, 2, batch_first=True, bidirectional=True)
-        self.readout = nn.Linear(128, outputs)
+        self.lstm = nn.LSTM(channels, width, 2, batch_first=True, bidirectional=True)
+        self.readout = nn.Linear(2 * width, outputs)
 
     def forward(self, x):
         return self.readout(self.lstm(x)[0])
@@ -199,8 +201,8 @@ class BidirectionalMamba2Layer(nn.Module):
     def __init__(self, width, selective):
         super().__init__()
         self.norm = nn.RMSNorm(width, eps=1e-5)
-        self.forward_mixer = Mamba2Mixer(width, selective)
-        self.backward_mixer = Mamba2Mixer(width, selective)
+        self.forward_mixer = Mamba2Mixer(width, selective, inner=2 * width)
+        self.backward_mixer = Mamba2Mixer(width, selective, inner=2 * width)
 
     def forward(self, u):
         v = self.norm(u)
@@ -208,15 +210,16 @@ class BidirectionalMamba2Layer(nn.Module):
 
 
 class Mamba2(nn.Module):
-    """Linear embedding of each sample (width 64), two bidirectional Mamba-2 layers and a linear readout of each sample.
-    As in the patch Transformer there is no norm before the readout, so readout(embedding) is a path affine in the
-    inputs and only the mixers' outputs are normalised; selective=False gives the LTI state-space network."""
+    """Linear embedding of each sample (width 64, the mixers' inner width twice that; another width only in
+    sequence.sensitivity), two bidirectional Mamba-2 layers and a linear readout of each sample. As in the patch
+    Transformer there is no norm before the readout, so readout(embedding) is a path affine in the inputs and only the
+    mixers' outputs are normalised; selective=False gives the LTI state-space network."""
 
-    def __init__(self, channels, outputs, selective=True):
+    def __init__(self, channels, outputs, selective=True, width=64):
         super().__init__()
-        self.embed = nn.Linear(channels, 64)
-        self.layers = nn.Sequential(*[BidirectionalMamba2Layer(64, selective) for _ in range(2)])
-        self.readout = nn.Linear(64, outputs)
+        self.embed = nn.Linear(channels, width)
+        self.layers = nn.Sequential(*[BidirectionalMamba2Layer(width, selective) for _ in range(2)])
+        self.readout = nn.Linear(width, outputs)
 
     def forward(self, x):
         return self.readout(self.layers(self.embed(x)))

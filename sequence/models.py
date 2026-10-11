@@ -66,9 +66,9 @@ def channel_fingerprint(run_channels):
 class SequenceModel(nn.Module):
     """The network and the strain standardisation shared by the output paths."""
 
-    def __init__(self, network, input_channels, outputs):
+    def __init__(self, network, input_channels, outputs, width=64):
         super().__init__()
-        self.network = NETWORKS[network](input_channels, outputs)
+        self.network = NETWORKS[network](input_channels, outputs, width=width)  # another width only in sensitivity
         self.window = WINDOW[network]
         self.register_buffer("strain_mean", torch.zeros(4, dtype=torch.float64))
         self.register_buffer("strain_sd", torch.ones(4, dtype=torch.float64))
@@ -95,8 +95,8 @@ class SequenceModel(nn.Module):
 
 
 class Direct(SequenceModel):
-    def __init__(self, network):
-        super().__init__(network, 6, 4)
+    def __init__(self, network, width=64):
+        super().__init__(network, 6, 4, width)
         self.register_buffer("channel_mean", torch.zeros(6, dtype=torch.float64))
         self.register_buffer("channel_sd", torch.ones(6, dtype=torch.float64))
 

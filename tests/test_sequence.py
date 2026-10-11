@@ -16,9 +16,11 @@ from conftest import deviation_from_affine, untrained
 from damage.miner import damage_table
 from damage.ratio import ratio
 from data.runs import RUN6
+from sequence.models import MODELS
 from sequence.networks import EncoderLayerWithoutNorm
 from sequence.ratio import fold_row, m0_predictions, training_supply_runs
 from sequence.scaling import deficit_explained, scaled, sweep_runs
+from sequence.sensitivity import DIRECT, VARIANTS, verdict
 from sequence.table import backbone_table
 from sequence.train import FOLDS, SEEDS, VALIDATION_RUNS, fold_runs, training_runs
 from strain.map import calibrate
@@ -111,6 +113,31 @@ def test_backbone_table_from_stored_scores():
     assert np.allclose(T.loc["lstm_head", ["ratio_278kg_m5_min", "ratio_278kg_m5_max"]].astype(float),
                        [0.919, 0.967], rtol=0, atol=5e-4)
     assert T.loc["M0", "d5_mean"] == 1
+
+
+# Parameter counts in the records of the reported fits (`parameters` of each MODEL_sSEED_PFOLD.npz).
+REPORTED_SIZES = dict(transformer=112832, lstm=136708, mamba2=113188, lti_ssm=102436, relu_tcn=124228,
+                      transformer_bounded_head=129504, lstm_head=138772, mamba2_bounded_head=114260,
+                      lti_ssm_bounded_head=103508, relu_tcn_bounded_head=125300)
+
+
+def size(model):
+    return sum(p.numel() for p in model.parameters())
+
+
+def test_default_width_keeps_the_reported_sizes():
+    """Every model of the backbone table has, at the default width, the parameter count of its reported fits; each
+    direct model's width-128 variant of sequence.sensitivity is larger."""
+    assert {name: size(MODELS[name]()) for name in REPORTED_SIZES} == REPORTED_SIZES
+    assert all(size(VARIANTS[f"{m}_width128"][2]()) > 2 * REPORTED_SIZES[m] for m in DIRECT)
+
+
+def test_sensitivity_verdict():
+    """under-predicts: every seed's m = 5 ratio below 0.85; recovers: every seed at m = 3 and 5 in [0.85, 1.15]."""
+    assert verdict([0.90, 0.95, 0.88], [0.80, 0.84, 0.70]) == "under-predicts"
+    assert verdict([0.90, 0.95, 0.88], [0.86, 1.15, 0.85]) == "recovers"
+    assert verdict([0.80, 0.95, 0.88], [0.86, 1.10, 0.90]) == "partial"
+    assert verdict([0.90, 0.95, 0.88], [0.86, 0.84, 0.90]) == "partial"
 
 
 def test_deficit_share_covers_the_five_direct_backbones():
