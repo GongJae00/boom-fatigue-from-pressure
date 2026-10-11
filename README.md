@@ -223,7 +223,7 @@ uv run pytest
 PATU655Stress는 LUT University의 PATU 655 유압 임업용 크레인에서 측정한 데이터이며, 데이터 논문은 Saeed, Zhidchenko and
 Handroos, *Data in Brief* 66:112848 (2026)이다. 그림에서 크레인을 그리는 핀 위치는 Khadim이 공개한 이 크레인의 모델에서
 가져왔다([SLIDE-EstimatingStructuralDeflection](https://github.com/qkhadim22/SLIDE-EstimatingStructuralDeflection)
-@974f0fd).
+@974f0fd). 리프트 실린더의 내경 100 mm와 로드 지름 56 mm는 Komarov, Zhidchenko and Handroos, SICFP'25의 표 1을 따른다.
 
 코드는 MIT 라이선스로 배포한다(`LICENSE`). PATU655Stress 데이터는 원 출처에서 CC BY 4.0으로 배포하며, 이 저장소에는
 포함하지 않는다.

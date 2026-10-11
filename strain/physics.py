@@ -2,7 +2,8 @@
 
 Geometry: the pins of the published PATU 655 crane (Khadim's Exudyn model of this crane,
 github.com/qkhadim22/SLIDE-EstimatingStructuralDeflection @974f0fd, container.py), which Fig. 1 draws, and the
-lift-cylinder areas that turn the two lift chamber pressures into the net lift force. World frame at joint 1 (J1):
+lift-cylinder areas that turn the two lift chamber pressures into the net lift force (bore 100 mm, rod 56 mm: Komarov,
+Zhidchenko and Handroos, SICFP'25, Table 1). World frame at joint 1 (J1):
 x horizontal outward, y up. Lift-boom points are in the lift frame (origin J1, x along the boom), jib points in the
 tilt frame (origin J2, x toward the tip).
 
