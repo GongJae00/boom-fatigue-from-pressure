@@ -10,9 +10,9 @@ the 278 kg fold only, so the in-range gate does not apply to them.
 
 Scored as sequence.ratio, per model, seed and fold, with the step of the best checkpoint. The summary per model, as
 sequence.table: the in-range gate against M0's rows of results/sequence/ratio.csv, the 278 kg four-gauge ratio at
-m = 3 and 5 (mean, min, max), the reported model's m = 5 range beside it, and the verdict of
-lab/audit/PROTOCOL_sensitivity.md: `under-predicts` when every seed's m = 5 ratio lies below RECOVERY, `recovers`
-when every seed at both m lies in RECOVERY, `partial` otherwise.
+m = 3 and 5 (mean, min, max), the reported model's m = 5 range beside it, and the verdict fixed before any variant
+was trained: `under-predicts` when every seed's m = 5 ratio lies below RECOVERY, `recovers` when every seed at both m
+lies in RECOVERY, `partial` otherwise.
 
 Run as `SEQUENCE_MODELS_DIR=... python -m sequence.sensitivity train` on a CUDA GPU (a job whose record exists is
 skipped), then `SEQUENCE_MODELS_DIR=... python -m sequence.sensitivity score`; writes results/sequence/sensitivity.csv
