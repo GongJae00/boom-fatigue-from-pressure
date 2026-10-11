@@ -2,10 +2,13 @@
 
 Held-out payload (leave one payload out): each run is predicted by the map fitted on all runs of the other payloads.
 The ratio sums damage over the four gauges and over the runs of one mode, and over all runs of each payload, step and
-trajectory runs together. Run as `python -m damage.ratio`; writes results/damage/ratio.csv (per mode),
-results/damage/ratio_payload.csv (per payload) and
-results/damage/measured_runs.csv: per run and gauge its name, payload, mode and supply pressure and the measured damage
-at each (fc, m), the record behind the run counts and the damage shares of runs that the text quotes.
+trajectory runs together. The two step runs that carry the most measured damage at fc 5 Hz and m = 5 (the 278 kg
+TH1 0-45 runs at 100 bar, about two thirds of all step-run damage there) can decide a pooled ratio, so the ratios are
+also given without them. Run as `python -m damage.ratio`; writes results/damage/ratio.csv (per mode),
+results/damage/ratio_payload.csv (per payload), results/damage/ratio_without_largest_runs.csv (step runs and 278 kg
+runs, with and without those two runs, with their names and damage share) and
+results/damage/run_damage.csv: per run and gauge its name, payload, mode and supply pressure and the measured and the
+held-out predicted damage at each (fc, m), the record behind the run counts and the damage shares of runs.
 """
 from multiprocessing import get_context
 from pathlib import Path
@@ -93,10 +96,35 @@ def held_out_payload(payload, calibrate_on):
     return predicted
 
 
-def measured_runs(runs, measured):
-    """One row per run, gauge and (fc, m): the run's design fields and its measured damage."""
+def largest_runs(D_meas, mode, count=2):
+    """The `count` step runs that carry the most four-gauge measured damage at fc 5 Hz, m = 5, largest first."""
+    k, j = CUTOFFS.index(5), EXPONENTS.index(5)
+    step = np.flatnonzero(mode == "step")
+    return step[np.argsort(-D_meas[step][:, :, k, j].sum(1))[:count]]
+
+
+def without_largest_runs_table(D_pred, D_meas, mode, payload, names):
+    """Four-gauge ratio over the step runs and over the 278 kg runs, with all runs and without largest_runs, per (fc, m),
+    as rows; each row names the runs left out and their share of the step-run measured damage at that (fc, m)."""
+    left_out = largest_runs(D_meas, mode)
+    kept = ~np.isin(np.arange(len(mode)), left_out)
+    rows = []
+    for runs_set, runs in (("step", mode == "step"), ("278 kg", payload == 278)):
+        for fc, m in CELLS:
+            k, j = CUTOFFS.index(fc), EXPONENTS.index(m)
+            rows.append(dict(runs=runs_set, fc=fc, m=m, ratio=ratio(D_pred, D_meas, runs, slice(None), fc, m),
+                             ratio_without=ratio(D_pred, D_meas, runs & kept, slice(None), fc, m),
+                             left_out=" ".join(names[i] for i in left_out),
+                             left_out_share=D_meas[left_out][..., k, j].sum() / D_meas[mode == "step"][..., k, j].sum()))
+    return rows
+
+
+def run_damage(runs, measured, predicted):
+    """One row per run, gauge and (fc, m): the run's design fields, its measured damage and its held-out predicted
+    damage."""
     return pd.DataFrame([dict(run=i, name=r.name, payload=r.payload, mode=r.mode, supply_pressure=supply_pressure(r.name),
-                              gauge=gauge, fc=fc, m=m, D_meas=measured[i, g, CUTOFFS.index(fc), EXPONENTS.index(m)])
+                              gauge=gauge, fc=fc, m=m, D_meas=measured[i, g, CUTOFFS.index(fc), EXPONENTS.index(m)],
+                              D_pred=predicted[i, g, CUTOFFS.index(fc), EXPONENTS.index(m)])
                          for i, r in enumerate(runs) for g, gauge in enumerate(GAUGE_NAMES) for fc, m in CELLS])
 
 
@@ -104,7 +132,6 @@ def main():
     study = load_study(WORKERS)
     design = make_design(map_inputs(study.runs, "pressures_pose"), study.strain)
     measured = measured_damage(study.strain, WORKERS)
-    measured_runs(study.runs, measured).to_csv(RESULTS / "measured_runs.csv", index=False)
 
     predictions = held_out_payload(study.payload, lambda calibration: calibrate(design, calibration))
     with get_context("fork").Pool(WORKERS) as pool:
@@ -117,6 +144,12 @@ def main():
     per_payload = pd.DataFrame(payload_ratio_table(D_pred, measured, study.payload))
     per_payload.to_csv(RESULTS / "ratio_payload.csv", index=False)
     print(per_payload.pivot_table(index=["payload", "m"], columns="fc", values="ratio", sort=False).round(4))
+
+    names = [r.name for r in study.runs]
+    without = pd.DataFrame(without_largest_runs_table(D_pred, measured, study.mode, study.payload, names))
+    without.to_csv(RESULTS / "ratio_without_largest_runs.csv", index=False)
+    print(without.drop(columns="left_out").round(4).to_string(index=False))
+    run_damage(study.runs, measured, D_pred).to_csv(RESULTS / "run_damage.csv", index=False)
 
 
 if __name__ == "__main__":

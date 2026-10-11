@@ -8,7 +8,8 @@ import pytest
 from calibration.fresh_draws import DRAWS, pass_rate
 from calibration.light_to_heavy import light_to_heavy_ratios
 from damage.miner import CELLS, damage_table
-from damage.ratio import calibrated_damage, converged, held_out_payload, payload_ratio_table, ratio, ratio_table
+from damage.ratio import (calibrated_damage, converged, held_out_payload, payload_ratio_table, ratio, ratio_table,
+                          without_largest_runs_table)
 from data.draws import budget_draws, fresh_spread_draws, ninety_minute_draws
 from data.runs import LIFT_GAUGES
 from data.study import WORKERS
@@ -21,7 +22,9 @@ from strain.physics import boom_mode, statics_lines
 def test_held_out_payload_ratio(study, design, measured):
     """results/damage/ratio.csv, held-out payload, over step and trajectory runs at fc 2 and 5 Hz and m = 3 and 5: all
     four gauges within 0.9201-1.0529. results/damage/ratio_payload.csv, over all runs of each payload: within 0.8359
-    (180 kg) - 1.3272 (148 kg)."""
+    (180 kg) - 1.3272 (148 kg). results/damage/ratio_without_largest_runs.csv: the two 278 kg runs at 100 bar carry
+    0.6726 of the step-run damage at fc 5 Hz, m = 5; without them the step-run ratio spans 0.8774-0.9326 and the
+    278 kg ratio 0.9012-0.9494."""
     predictions = held_out_payload(study.payload, lambda runs: calibrate(design, runs))
     with get_context("fork").Pool(WORKERS) as pool:
         D_pred = np.array(pool.map(damage_table, predictions))
@@ -32,6 +35,15 @@ def test_held_out_payload_ratio(study, design, measured):
     r = per_payload.set_index("payload").ratio
     assert np.allclose([r.min(), r.max()], [0.8359, 1.3272], rtol=0, atol=5e-5)
     assert (r.idxmin(), r.idxmax()) == (180, 148)
+
+    names = [run.name for run in study.runs]
+    without = pd.DataFrame(without_largest_runs_table(D_pred, measured, study.mode, study.payload, names))
+    assert all("TH1-0-45" in name and "PS-100" in name and "M-278" in name for name in without.left_out[0].split())
+    share = without.set_index(["runs", "fc", "m"]).left_out_share
+    assert np.isclose(share["step", 5, 5], 0.6726, rtol=0, atol=5e-5)
+    for runs, bounds in (("step", [0.8774, 0.9326]), ("278 kg", [0.9012, 0.9494])):
+        r = without[without.runs == runs].ratio_without
+        assert np.allclose([r.min(), r.max()], bounds, rtol=0, atol=5e-5)
 
 
 def calibration_ratios(study, design, measured, gauges, calibrations):
