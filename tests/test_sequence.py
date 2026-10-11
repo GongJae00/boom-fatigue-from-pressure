@@ -20,7 +20,7 @@ from sequence.models import MODELS
 from sequence.networks import EncoderLayerWithoutNorm
 from sequence.ratio import fold_row, m0_predictions, training_supply_runs
 from sequence.scaling import deficit_explained, scaled, sweep_runs
-from sequence.sensitivity import DIRECT, VARIANTS, verdict
+from sequence.sensitivity import DIRECT, VARIANTS, summary, verdict
 from sequence.table import backbone_table, ranking
 from sequence.train import FOLDS, SEEDS, VALIDATION_RUNS, fold_runs, training_runs
 from strain.map import calibrate
@@ -138,6 +138,27 @@ def test_sensitivity_verdict():
     assert verdict([0.90, 0.95, 0.88], [0.86, 1.15, 0.85]) == "recovers"
     assert verdict([0.80, 0.95, 0.88], [0.86, 1.10, 0.90]) == "partial"
     assert verdict([0.90, 0.95, 0.88], [0.86, 0.84, 0.90]) == "partial"
+
+
+def test_sensitivity_table_from_stored_scores():
+    """results/sequence/sensitivity_table.csv, recomputed from the 105 stored fits: every direct variant passes the
+    in-range gate and under-predicts the 278 kg damage (m = 5 at most 0.773); at 30,000 steps four heads recover and
+    the ReLU TCN head is partial (one seed at m = 5 0.844)."""
+    fits = pd.read_csv(ROOT / "results" / "sequence" / "sensitivity.csv")
+    stored = pd.read_csv(ROOT / "results" / "sequence" / "sensitivity_table.csv")
+    T = summary(fits, pd.read_csv(ROOT / "results" / "sequence" / "ratio.csv"))
+    assert len(fits) == 105 and T.model.tolist() == stored.model.tolist() == list(VARIANTS)
+    numbers = stored.select_dtypes("number").columns
+    assert np.allclose(T[numbers].astype(float), stored[numbers], rtol=0, atol=1e-12, equal_nan=True)
+    assert T.drop(columns=numbers).astype(str).equals(stored.drop(columns=numbers).astype(str))
+    T = T.set_index("model")
+    direct = T[T.reported.isin(DIRECT)]
+    assert len(direct) == 10 and direct.in_range_gate.astype(bool).all()
+    assert (direct.verdict == "under-predicts").all() and np.isclose(direct.ratio_278kg_m5_max.max(), 0.773, atol=5e-4)
+    heads = T[~T.reported.isin(DIRECT)]
+    assert heads.verdict.to_dict() == {f"{m}_steps30k": "partial" if m == "relu_tcn_bounded_head" else "recovers"
+                                       for m in heads.reported}
+    assert np.isclose(T.loc["relu_tcn_bounded_head_steps30k", "ratio_278kg_m5_min"], 0.844, atol=5e-4)
 
 
 def test_ranking_holds_only_on_the_m5_damage_of_all_278kg_runs():
