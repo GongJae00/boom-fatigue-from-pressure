@@ -21,7 +21,7 @@ from sequence.networks import EncoderLayerWithoutNorm
 from sequence.ratio import fold_row, m0_predictions, training_supply_runs
 from sequence.scaling import deficit_explained, scaled, sweep_runs
 from sequence.sensitivity import DIRECT, VARIANTS, verdict
-from sequence.table import backbone_table
+from sequence.table import backbone_table, ranking
 from sequence.train import FOLDS, SEEDS, VALIDATION_RUNS, fold_runs, training_runs
 from strain.map import calibrate
 
@@ -138,6 +138,22 @@ def test_sensitivity_verdict():
     assert verdict([0.90, 0.95, 0.88], [0.86, 1.15, 0.85]) == "recovers"
     assert verdict([0.80, 0.95, 0.88], [0.86, 1.10, 0.90]) == "partial"
     assert verdict([0.90, 0.95, 0.88], [0.86, 0.84, 0.90]) == "partial"
+
+
+def test_ranking_holds_only_on_the_m5_damage_of_all_278kg_runs():
+    """results/sequence/ranking.csv, recomputed from the stored ratios and sweeps: d5(1.3) ranks the 278 kg m = 5 ratio
+    over all runs (rho 0.864 over 15 models, 0.70 over five backbone medians), but not at m = 3 (0.389, -0.10) nor on the
+    278 kg step runs at 90 bar (-0.064, -0.60), whose damage the two 100-bar runs do not dominate."""
+    stored = pd.read_csv(ROOT / "results" / "sequence" / "ranking.csv")
+    T = ranking()
+    assert T.drop(columns="rho").equals(stored.drop(columns="rho"))
+    assert np.allclose(T.rho, stored.rho, rtol=0, atol=1e-12)
+    rho = T.set_index(["ratio", "models"]).rho
+    expected = {("278 kg, m = 5", "direct, five backbones"): 0.864, ("278 kg, m = 5", "backbone medians"): 0.70,
+                ("278 kg, m = 3", "direct, five backbones"): 0.389, ("278 kg, m = 3", "backbone medians"): -0.10,
+                ("278 kg step runs at 90 bar, m = 5", "direct, five backbones"): -0.064,
+                ("278 kg step runs at 90 bar, m = 5", "backbone medians"): -0.60}
+    assert np.allclose([rho[k] for k in expected], list(expected.values()), rtol=0, atol=5e-4)
 
 
 def test_deficit_share_covers_the_five_direct_backbones():
