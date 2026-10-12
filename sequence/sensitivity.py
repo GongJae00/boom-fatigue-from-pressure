@@ -6,7 +6,9 @@ Two variants of the models of the backbone table (sequence/table.py), each with 
 - `_width128`: twice the width at 10,000 steps: 128 channels, with the Transformer's feed-forward 256, the Mamba-2 and
   LTI SSM mixers' inner width 256, and 128 LSTM units per direction.
 The direct models of the five backbones get both variants on the three folds; their statics heads get 30,000 steps on
-the 278 kg fold only, so the in-range gate does not apply to them.
+the 278 kg fold only, so the in-range gate does not apply to them. `_width128_steps30k`, both changes at once on the
+278 kg fold, was added after the other variants were scored (post hoc), because width raised the ratio while the wide
+fits' best checkpoints came at the end of their 10,000 steps.
 
 Scored as sequence.ratio, per model, seed and fold, with the step of the best checkpoint. The summary per model, as
 sequence.table: the in-range gate against M0's rows of results/sequence/ratio.csv, the 278 kg four-gauge ratio at
@@ -44,6 +46,8 @@ VARIANTS = {
     **{f"{m}_steps30k": (m, "steps30k", MODELS[m], LONG_STEPS, FOLDS) for m in DIRECT},
     **{f"{m}_width128": (m, "width128", partial(Direct, m, width=WIDE), STEPS, FOLDS) for m in DIRECT},
     **{f"{m}_steps30k": (m, "steps30k", MODELS[m], LONG_STEPS, (278,)) for m in HEADS},
+    **{f"{m}_width128_steps30k": (m, "width128_steps30k", partial(Direct, m, width=WIDE), LONG_STEPS, (278,))
+       for m in DIRECT},
 }
 
 

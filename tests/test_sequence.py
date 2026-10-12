@@ -141,20 +141,24 @@ def test_sensitivity_verdict():
 
 
 def test_sensitivity_table_from_stored_scores():
-    """results/sequence/sensitivity_table.csv, recomputed from the 105 stored fits: every direct variant passes the
-    in-range gate and under-predicts the 278 kg damage (m = 5 at most 0.773); at 30,000 steps four heads recover and
-    the ReLU TCN head is partial (one seed at m = 5 0.844)."""
+    """results/sequence/sensitivity_table.csv, recomputed from the 120 stored fits: every direct variant of the
+    pre-registered settings passes the in-range gate and under-predicts the 278 kg damage (m = 5 at most 0.773), and so
+    does the post hoc width 128 at 30,000 steps (at most 0.737); at 30,000 steps four heads recover and the ReLU TCN
+    head is partial (one seed at m = 5 0.844)."""
     fits = pd.read_csv(ROOT / "results" / "sequence" / "sensitivity.csv")
     stored = pd.read_csv(ROOT / "results" / "sequence" / "sensitivity_table.csv")
     T = summary(fits, pd.read_csv(ROOT / "results" / "sequence" / "ratio.csv"))
-    assert len(fits) == 105 and T.model.tolist() == stored.model.tolist() == list(VARIANTS)
+    assert len(fits) == 120 and T.model.tolist() == stored.model.tolist() == list(VARIANTS)
     numbers = stored.select_dtypes("number").columns
     assert np.allclose(T[numbers].astype(float), stored[numbers], rtol=0, atol=1e-12, equal_nan=True)
     assert T.drop(columns=numbers).astype(str).equals(stored.drop(columns=numbers).astype(str))
     T = T.set_index("model")
-    direct = T[T.reported.isin(DIRECT)]
+    direct = T[T.reported.isin(DIRECT) & T.variant.isin(["steps30k", "width128"])]
     assert len(direct) == 10 and direct.in_range_gate.astype(bool).all()
     assert (direct.verdict == "under-predicts").all() and np.isclose(direct.ratio_278kg_m5_max.max(), 0.773, atol=5e-4)
+    posthoc = T[T.variant == "width128_steps30k"]
+    assert posthoc.reported.tolist() == DIRECT and posthoc.in_range_gate.isna().all()
+    assert (posthoc.verdict == "under-predicts").all() and np.isclose(posthoc.ratio_278kg_m5_max.max(), 0.737, atol=5e-4)
     heads = T[~T.reported.isin(DIRECT)]
     assert heads.verdict.to_dict() == {f"{m}_steps30k": "partial" if m == "relu_tcn_bounded_head" else "recovers"
                                        for m in heads.reported}
