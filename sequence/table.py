@@ -4,7 +4,8 @@ Read from results/sequence/ratio.csv and scaling.csv; each value column summaris
 - In-range gate: the seed-median lift-boom strain R^2 (R2_lift) on the 95 kg and the 180 kg folds. A row passes when
   both reach M0's seed median on the same fold minus GATE_MARGIN; a row that fails is reported but not interpreted.
 - 278 kg: the four-gauge damage ratio at fc 5 Hz, m = 3 and 5, of the 278 kg fold (mean, min, max), and whether
-  every seed at both m lies in RECOVERY, the recovery criterion fixed before the statics heads were trained.
+  every seed at both m lies in RECOVERY, the recovery criterion, fixed after the Transformer and LSTM heads' results
+  and before the Mamba-2, LTI SSM and ReLU TCN heads were trained.
 - Run 6: the four-gauge m = 5 ratio of run 6 alone, from the 180 kg fold (min, max).
 - d5: the m = 5 damage gain of the pressure-scaling sweep at s = SCALE, the model's damage growth relative to M0's;
   SCALE lies above the median same-pose 278 kg load of the 180 kg runs (strain/force_ratio.py). 1 for M0.

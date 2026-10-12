@@ -287,7 +287,8 @@ def extrapolation():
     head every backbone lies near the statics model.
 
     Chronos-2, a frozen forecasting encoder outside the paper's five backbones (its direct output fails the in-range
-    gate), is not shown; rho is the Spearman correlation over the 15 direct points of the ablation protocol."""
+    gate), is not shown; rho is the Spearman correlation over the 15 direct points with d5 from the reselected sweep set
+    (0.86; 0.80 with the pre-registered set, which includes run 6; results/sequence/ranking.csv)."""
     table = pd.read_csv(RESULTS / "sequence" / "table_backbones.csv")
     points = heavy_payload_points()
     points = points[points.model.isin(table[table.in_range_gate & (table.backbone != "Chronos-2")].model)]

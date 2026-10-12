@@ -120,9 +120,9 @@ def test_same_pose_force_ratio(study):
 
 
 def test_statics_lines_and_boom_mode(study):
-    """Section 3.2: in 41 pose bins with quasi-static 95, 180 and 278 kg samples, the line fitted on the lighter payloads
+    """In 41 pose bins with quasi-static 95, 180 and 278 kg samples, the line fitted on the lighter payloads
     predicts the 278 kg net lift force with a median relative error of 0.8 % and the lift-boom strain from that force
-    with 1.9, 1.5 and 0.7 % (gauges 1, 4, 5). Section 2.2: the median first boom mode after lift-valve steps at lift
+    with 1.9, 1.5 and 0.7 % (gauges 1, 4, 5). The median first boom mode after lift-valve steps at lift
     angles of 10-40 deg spans 1.88-3.72 Hz over jib programs and payloads."""
     L = statics_lines(study.runs, study.strain)
     assert len(L) == 41
@@ -133,7 +133,7 @@ def test_statics_lines_and_boom_mode(study):
 
 
 def test_278kg_above_the_training_runs(study):
-    """Section 3.2: at most 7.3 % of the 278 kg samples exceed the same-pose maximum of the other payloads in the net
+    """At most 7.3 % of the 278 kg samples exceed the same-pose maximum of the other payloads in the net
     lift force or a chamber pressure (PB2, 7.32 %), while 22 gauge-5 cycles beyond every training cycle carry 56.2 % of
     its m = 5 damage at fc 5 Hz (51.4-63.1 % over the four gauges)."""
     E = same_pose_envelope(study.runs)

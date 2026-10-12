@@ -1,4 +1,5 @@
-"""The crane's statics and first boom mode in the data: the check of eq. (2) and the reason for the two cutoffs.
+"""The crane's statics and first boom mode in the data: the check of the statics relation and the reason for the two
+cutoffs.
 
 Geometry: the pins of the published PATU 655 crane (Khadim's Exudyn model of this crane,
 github.com/qkhadim22/SLIDE-EstimatingStructuralDeflection @974f0fd, container.py), which Fig. 1 draws, and the
@@ -8,7 +9,7 @@ x horizontal outward, y up. Lift-boom points are in the lift frame (origin J1, x
 tilt frame (origin J2, x toward the tip).
 
 statics lines   At a fixed pose, statics makes the net lift force linear in the payload mass and the gauge strain
-                linear in that force (eq. (2)). Quasi-static samples (both boom gyro rates, low-passed at 1 Hz, below
+                linear in that force. Quasi-static samples (both boom gyro rates, low-passed at 1 Hz, below
                 1 deg/s for +-1 s) are grouped by pose bin (pose_bin) and payload; a bin enters when 95, 180 and
                 278 kg each hold at least MIN_SAMPLES quasi-static samples in it. On the bin medians of the lighter
                 payloads, force = a + b mass and strain = c + d force are fitted and evaluated at 278 kg; the relative

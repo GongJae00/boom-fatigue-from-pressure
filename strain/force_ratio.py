@@ -1,7 +1,7 @@
 """Where a held-out payload stands against the training runs: same-pose force, its envelope, cycles, pressure direction.
 
-Section 3.2 needs three measures of how far 278 kg lies above the other payloads, and Sections 6.1 and 6.3 one measure
-of where the statics head's coefficient input stands. The pose is the lift angle and the jib angle relative to the
+Three measures of how far 278 kg lies above the other payloads, and one of where the statics head's coefficient input
+stands. The pose is the lift angle and the jib angle relative to the
 lift boom, in the 5 x 10 degree bins of strain.physics.pose_bin.
 
 force ratio      the net lift-cylinder force of each sample (physics.lift_force) over the median force of the 180 kg

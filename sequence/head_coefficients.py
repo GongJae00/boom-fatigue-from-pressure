@@ -1,4 +1,4 @@
-"""Why the statics heads other than the LSTM's over-predict run 6: the coefficients they output there (post hoc).
+"""The coefficients the statics heads output on run 6, where every head but the LSTM's over-predicts (post hoc).
 
 A statics head outputs gains G(t) [4 pressures x 4 gauges] and an offset H(t) and forms the strain as
 sum_i p_i / sd_i G_i(t) + H(t) (sequence.models.StaticsHead). On run 6, the 1.6 Hz oscillation of the 180 kg fold,
@@ -6,7 +6,7 @@ every head but the LSTM's over-predicts the four-gauge m = 5 damage. For each he
 this records, on run 6 and on the fold's other 180 kg runs:
 
   rod_pressure    the largest |PB1| / sd of the lift cylinder's rod-side pressure, sd over the model's training runs
-                  (the pressure input of eq. (3)), on run 6 and over every other run of the study
+                  (the head's pressure input), on run 6 and over every other run of the study
   ratio_stored    the four-gauge m = 5 damage ratio at fc 5 Hz of the head as trained, the run6_all_m5 of sequence.ratio
                   up to the order of float32 operations (here the bound is applied per window before averaging)
   ratio_clipped   the same with G and H clipped, sample by sample, to the 0.5-99.5 % range they take on the other

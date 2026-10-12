@@ -17,7 +17,6 @@ RAW_DIR = Path(os.environ["PATU655_DIR"]) / "raw"
 GAUGES = ["Strain1LTL[ppm]", "Strain2TTop[ppm]", "Strain4LTRClose[ppm]", "Strain5LTRFar[ppm]"]
 GAUGE_NAMES = ["g1", "g2", "g4", "g5"]
 LIFT_GAUGES = [0, 2, 3]  # positions of gauges 1, 4, 5 in GAUGES
-JIB_GAUGES = [1]  # position of gauge 2
 GAUGE3 = "Strain3LSide[ppm]"
 PRESSURES = ["PA1[bar]", "PB1[bar]", "PA2[bar]", "PB2[bar]"]
 INCLINOMETERS = ["Incl1[deg]", "Incl2[deg]"]
