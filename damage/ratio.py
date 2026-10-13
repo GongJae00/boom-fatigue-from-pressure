@@ -6,7 +6,11 @@ trajectory runs together. The two step runs that carry the most measured damage 
 TH1 0-45 runs at 100 bar, about two thirds of all step-run damage there) can decide a pooled ratio, so the ratios are
 also given without them. Run as `python -m damage.ratio`; writes results/damage/ratio.csv (per mode),
 results/damage/ratio_payload.csv (per payload), results/damage/ratio_without_largest_runs.csv (step runs and 278 kg
-runs, with and without those two runs, with their names and damage share) and
+runs, with and without those two runs, with their names and damage share), results/damage/ratio_gauge.csv (per gauge
+and mode, with the gauge's share of the measured damage), results/damage/ratio_per_run.csv (the ratio of each run on
+its own, as its median over runs and the share of runs within +-20 %), results/damage/damage_share.csv (the share of a payload's
+measured damage carried by the runs the paper names: the two largest step runs and the step runs supplied at 100 bar
+or more within 278 kg, run 6 within 180 kg) and
 results/damage/run_damage.csv: per run and gauge its name, payload, mode and supply pressure and the measured and the
 held-out predicted damage at each (fc, m), the record behind the run counts and the damage shares of runs.
 """
@@ -17,7 +21,7 @@ import numpy as np
 import pandas as pd
 
 from damage.miner import CELLS, CUTOFFS, EXPONENTS, damage_table, measured_damage
-from data.runs import GAUGE_NAMES, supply_pressure
+from data.runs import GAUGE_NAMES, RUN6, supply_pressure
 from data.study import WORKERS, load_study
 from strain.inputs import map_inputs
 from strain.map import calibrate, fit, make_design, predict
@@ -119,6 +123,47 @@ def without_largest_runs_table(D_pred, D_meas, mode, payload, names):
     return rows
 
 
+def gauge_ratio_table(D_pred, D_meas, mode):
+    """Damage ratio of each gauge over all runs of each mode, per (fc, m), with the gauge's share of the measured damage
+    of all runs at that (fc, m), as rows."""
+    rows = []
+    for g, gauge in enumerate(GAUGE_NAMES):
+        for run_mode in ("step", "trajectory"):
+            for fc, m in CELLS:
+                k, j = CUTOFFS.index(fc), EXPONENTS.index(m)
+                rows.append(dict(gauge=gauge, mode=run_mode, fc=fc, m=m,
+                                 ratio=ratio(D_pred, D_meas, mode == run_mode, [g], fc, m),
+                                 damage_share=D_meas[:, g, k, j].sum() / D_meas[..., k, j].sum()))
+    return rows
+
+
+def per_run_ratio_table(D_pred, D_meas):
+    """Four-gauge damage ratio of each run on its own, per (fc, m), as rows: its median over the runs and the share of
+    runs within +-20 %, the spread under the pooled ratios."""
+    rows = []
+    for fc, m in CELLS:
+        k, j = CUTOFFS.index(fc), EXPONENTS.index(m)
+        per_run = D_pred[..., k, j].sum(1) / D_meas[..., k, j].sum(1)
+        rows.append(dict(fc=fc, m=m, median=np.median(per_run), within_20pct=np.mean((per_run >= 0.8) & (per_run <= 1.2))))
+    return rows
+
+
+def damage_share_table(D_meas, mode, payload, names):
+    """Share of a payload's four-gauge measured damage carried by the runs the paper names, per (fc, m), as rows: within
+    278 kg the two largest step runs (largest_runs) and the step runs supplied at 100 bar or more, within 180 kg run 6."""
+    supply = np.array([supply_pressure(name) for name in names])
+    named = (("278 kg", "two largest step runs", payload == 278, np.isin(np.arange(len(mode)), largest_runs(D_meas, mode))),
+             ("278 kg", "step runs at 100 bar or more", payload == 278, (mode == "step") & (supply >= 100)),
+             ("180 kg", "run 6", payload == 180, np.array([name.startswith(RUN6) for name in names])))
+    rows = []
+    for payload_runs, runs_named, of_payload, selected in named:
+        for fc, m in CELLS:
+            k, j = CUTOFFS.index(fc), EXPONENTS.index(m)
+            rows.append(dict(payload=payload_runs, runs=runs_named, count=int((of_payload & selected).sum()), fc=fc, m=m,
+                             share=D_meas[of_payload & selected][..., k, j].sum() / D_meas[of_payload][..., k, j].sum()))
+    return rows
+
+
 def run_damage(runs, measured, predicted):
     """One row per run, gauge and (fc, m): the run's design fields, its measured damage and its held-out predicted
     damage."""
@@ -149,6 +194,18 @@ def main():
     without = pd.DataFrame(without_largest_runs_table(D_pred, measured, study.mode, study.payload, names))
     without.to_csv(RESULTS / "ratio_without_largest_runs.csv", index=False)
     print(without.drop(columns="left_out").round(4).to_string(index=False))
+
+    per_gauge = pd.DataFrame(gauge_ratio_table(D_pred, measured, study.mode))
+    per_gauge.to_csv(RESULTS / "ratio_gauge.csv", index=False)
+    print(per_gauge.groupby("gauge")[["ratio", "damage_share"]].agg(["min", "max"]).round(4))
+
+    per_run = pd.DataFrame(per_run_ratio_table(D_pred, measured))
+    per_run.to_csv(RESULTS / "ratio_per_run.csv", index=False)
+    print(per_run.round(4).to_string(index=False))
+
+    shares = pd.DataFrame(damage_share_table(measured, study.mode, study.payload, names))
+    shares.to_csv(RESULTS / "damage_share.csv", index=False)
+    print(shares.round(4).to_string(index=False))
     run_damage(study.runs, measured, D_pred).to_csv(RESULTS / "run_damage.csv", index=False)
 
 

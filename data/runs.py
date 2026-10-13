@@ -9,7 +9,7 @@ import pandas as pd
 from scipy.ndimage import label, median_filter
 from scipy.signal import butter, filtfilt
 
-SAMPLE_RATE = 57.7  # Hz, effective rate after removing repeated frames
+SAMPLE_RATE = 57.7  # Hz, one rate for all runs; the runs' time stamps give 56.9-58.7 Hz
 RAW_DIR = Path(os.environ["PATU655_DIR"]) / "raw"
 
 # Gauges 1, 4, 5 sit on the lift boom and gauge 2 on the jib. Gauge 3 is at the noise floor and is

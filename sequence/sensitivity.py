@@ -17,8 +17,9 @@ was trained: `under-predicts` when every seed's m = 5 ratio lies below RECOVERY,
 lies in RECOVERY, `partial` otherwise.
 
 Run as `SEQUENCE_MODELS_DIR=... python -m sequence.sensitivity train` on a CUDA GPU (a job whose record exists is
-skipped), then `SEQUENCE_MODELS_DIR=... python -m sequence.sensitivity score`; writes results/sequence/sensitivity.csv
-and results/sequence/sensitivity_table.csv.
+skipped), then `SEQUENCE_MODELS_DIR=... python -m sequence.sensitivity score`; writes results/sequence/sensitivity.csv,
+results/sequence/sensitivity_table.csv and results/sequence/sensitivity_shift.csv: per variant, direct models and heads
+apart, how the 278 kg m = 5 ratio moves from the reported model of the same seed.
 """
 import argparse
 from functools import partial
@@ -103,9 +104,11 @@ def score():
                                     run6, training_supply_runs(study, runs, runs))))
     T = pd.DataFrame(rows)
     T.to_csv(RESULTS / "sensitivity.csv", index=False)
-    S = summary(T, pd.read_csv(RESULTS / "ratio.csv"))
+    ratio = pd.read_csv(RESULTS / "ratio.csv")
+    S = summary(T, ratio)
     S.to_csv(RESULTS / "sensitivity_table.csv", index=False)
     print(S.round(3).to_string(index=False))
+    shift_table(T, ratio).to_csv(RESULTS / "sensitivity_shift.csv", index=False)
 
 
 def summary(T, ratio):
@@ -127,6 +130,18 @@ def summary(T, ratio):
                    verdict=verdict(heavy.all_m3, heavy.all_m5))
         rows.append(row)
     return pd.DataFrame(rows)
+
+
+def shift_table(T, ratio):
+    """Per variant, direct models and heads apart: how the 278 kg four-gauge m = 5 ratio moves from the reported model
+    of the same seed, as the number of seeds it rises in and the mean change."""
+    heavy = T[T.fold == 278]
+    reported = ratio[ratio.fold == 278].set_index(["model", "seed"]).all_m5
+    heavy = heavy.assign(head=heavy.reported.isin(HEADS),
+                         shift=heavy.all_m5.to_numpy() - reported.loc[list(zip(heavy.reported, heavy.seed))].to_numpy())
+    return heavy.groupby(["variant", "head"], sort=False).agg(
+        seeds=("shift", "size"), raised=("shift", lambda change: int((change > 0).sum())),
+        mean_shift=("shift", "mean")).reset_index()
 
 
 def main():

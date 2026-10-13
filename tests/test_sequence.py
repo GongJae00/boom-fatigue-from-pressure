@@ -1,4 +1,4 @@
-"""The sequence stage: its validation draw, its scorer and M0 counterpart, the output form of the statics-form head and
+"""The sequence stage: its validation draw, its scorer and M0 counterpart, the output form of the statics head and
 of the two controls, the encoder layer without LayerNorm, and the seeding of the networks' initial weights."""
 import os
 import subprocess
@@ -20,7 +20,7 @@ from sequence.models import MODELS
 from sequence.networks import EncoderLayerWithoutNorm
 from sequence.ratio import fold_row, m0_predictions, training_supply_runs
 from sequence.scaling import deficit_explained, scaled, sweep_runs
-from sequence.sensitivity import DIRECT, VARIANTS, summary, verdict
+from sequence.sensitivity import DIRECT, VARIANTS, shift_table, summary, verdict
 from sequence.table import backbone_table, ranking
 from sequence.train import FOLDS, SEEDS, VALIDATION_RUNS, fold_runs, training_runs
 from strain.map import calibrate
@@ -105,9 +105,9 @@ def test_training_supply_runs_278kg(study, design, measured):
 
 
 def test_backbone_table_from_stored_scores():
-    """Table 1 from results/sequence/: of its rows only Chronos-2 with a direct output fails the in-range gate (M0's
-    seed-median lift R^2 on the 95 and 180 kg folds, 0.917 and 0.893, minus 0.02); the LSTM head's 278 kg four-gauge
-    m = 5 ratio spans 0.919-0.967 over seeds; M0's d5 is 1."""
+    """The backbone table (Tables 2 and 3) from results/sequence/: of its rows only Chronos-2 with a direct output fails
+    the in-range gate (M0's seed-median lift R^2 on the 95 and 180 kg folds, 0.917 and 0.893, minus 0.02); the LSTM
+    head's 278 kg four-gauge m = 5 ratio spans 0.919-0.967 over seeds; M0's d5 is 1."""
     T = backbone_table().set_index("model")
     assert T.index[~T.in_range_gate].tolist() == ["chronos2"]
     assert np.allclose(T.loc["lstm_head", ["ratio_278kg_m5_min", "ratio_278kg_m5_max"]].astype(float),
@@ -165,6 +165,49 @@ def test_sensitivity_table_from_stored_scores():
     assert np.isclose(T.loc["relu_tcn_bounded_head_steps30k", "ratio_278kg_m5_min"], 0.844, atol=5e-4)
 
 
+def test_sensitivity_shift_from_stored_scores():
+    """results/sequence/sensitivity_shift.csv, from the stored fits against the reported models of the same seed on the
+    278 kg fold at m = 5: width 128 raises the ratio in 14 of 15 seeds (mean +0.054), 30,000 steps barely moves it (mean
+    +0.019), both at once (post hoc) by +0.069, and 30,000 steps lowers the heads by 0.048 on average."""
+    T = shift_table(pd.read_csv(ROOT / "results" / "sequence" / "sensitivity.csv"),
+                    pd.read_csv(ROOT / "results" / "sequence" / "ratio.csv"))
+    stored = pd.read_csv(ROOT / "results" / "sequence" / "sensitivity_shift.csv")
+    assert T.drop(columns="mean_shift").equals(stored.drop(columns="mean_shift"))
+    assert np.allclose(T.mean_shift, stored.mean_shift, rtol=0, atol=1e-12)
+    shift = T.set_index(["variant", "head"])
+    assert shift.loc[("width128", False), ["seeds", "raised"]].tolist() == [15, 14]
+    assert np.allclose(shift.loc[[("width128", False), ("steps30k", False), ("width128_steps30k", False),
+                                  ("steps30k", True)], "mean_shift"], [0.054, 0.019, 0.069, -0.048], rtol=0, atol=5e-4)
+
+
+def test_heads_match_or_beat_the_statics_model_strain_on_278kg():
+    """On the 278 kg fold every seed of the five statics heads reaches at least the lift-boom strain R2 of the
+    statics model fitted on the same training runs (0.894-0.941 against 0.890-0.895), while the direct outputs fall to
+    0.026-0.843."""
+    ratio = pd.read_csv(ROOT / "results" / "sequence" / "ratio.csv")
+    heavy = ratio[ratio.fold == 278].set_index(["model", "seed"]).R2_lift
+    heads = ["transformer_bounded_head", "lstm_head", "mamba2_bounded_head", "lti_ssm_bounded_head",
+             "relu_tcn_bounded_head"]
+    for head in heads:
+        for seed in SEEDS:
+            assert heavy[head, seed] >= heavy["M0", seed]
+    assert np.allclose([heavy[heads].min(), heavy[heads].max(), heavy[DIRECT].min(), heavy[DIRECT].max()],
+                       [0.894, 0.941, 0.026, 0.843], rtol=0, atol=5e-4)
+
+
+def test_lstm_damage_gain_falls_below_its_mean_strain_gain():
+    """If every sample grew by the LSTM's strain gain g(1.3) (0.758-0.824), its damage gain would be about
+    ((1 + 0.3 g) / 1.3)^5 = 0.750-0.812; the stored d5(1.3) of every seed is lower (0.686-0.701), so its larger peaks
+    grow less."""
+    sweep = pd.read_csv(ROOT / "results" / "sequence" / "scaling.csv")
+    lstm = sweep[(sweep.model == "lstm") & (sweep.s == 1.3)]
+    uniform = ((1 + 0.3 * lstm.g) / 1.3) ** 5
+    assert np.allclose([lstm.g.min(), lstm.g.max(), uniform.min(), uniform.max()], [0.758, 0.824, 0.750, 0.812],
+                       rtol=0, atol=5e-4)
+    assert (lstm.damage_gain_m5 < uniform).all()
+    assert np.allclose([lstm.damage_gain_m5.min(), lstm.damage_gain_m5.max()], [0.686, 0.701], rtol=0, atol=5e-4)
+
+
 def test_ranking_holds_only_on_the_m5_damage_of_all_278kg_runs():
     """results/sequence/ranking.csv, recomputed from the stored ratios and sweeps: d5(1.3) ranks the 278 kg m = 5 ratio
     over all runs (rho 0.864 over 15 models, 0.70 over five backbone medians), but not at m = 3 (0.389, -0.10) nor on the
@@ -209,7 +252,8 @@ def test_statics_head_is_affine_in_pressure_magnitude(model_name):
 
 @pytest.mark.parametrize("model_name", ["lstm_magnitude_head", "transformer_bounded_magnitude_head"])
 def test_control_a_gains_depend_on_pressure_magnitude(model_name):
-    """Control (A) adds |p| to the gains' context, so its output is no longer affine in the pressure magnitude."""
+    """Control (A) adds the four chamber pressure magnitudes |p_i| to the gains' context, so its output is no longer
+    affine in the pressure magnitude."""
     model, x = untrained(model_name)
     context = model.context_channels
     assert not np.allclose(model.inputs(scaled(x, 1.7))[:, :context], model.inputs(x)[:, :context])

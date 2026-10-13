@@ -1,0 +1,3 @@
+boom,gyro,frequency,amplitude_passed
+lift boom,LiftGyrZ[degps],1.605908203125,0.707541497891255
+jib,JibGyrZ[degps],1.605908203125,0.707541497891255

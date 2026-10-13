@@ -1,0 +1,13 @@
+payload,runs,count,fc,m,share
+278 kg,two largest step runs,2,2,3,0.6565143377584658
+278 kg,two largest step runs,2,2,5,0.921760227143315
+278 kg,two largest step runs,2,5,3,0.533304932052516
+278 kg,two largest step runs,2,5,5,0.8470893959586058
+278 kg,step runs at 100 bar or more,13,2,3,0.8796811206071364
+278 kg,step runs at 100 bar or more,13,2,5,0.966722252038276
+278 kg,step runs at 100 bar or more,13,5,3,0.766966512706819
+278 kg,step runs at 100 bar or more,13,5,5,0.9072627862053394
+180 kg,run 6,1,2,3,0.17569559645593794
+180 kg,run 6,1,2,5,0.42690245685482836
+180 kg,run 6,1,5,3,0.1163690205668568
+180 kg,run 6,1,5,5,0.20739024091223268

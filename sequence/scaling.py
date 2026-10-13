@@ -5,8 +5,8 @@ Twelve 180 kg runs, drawn with default_rng(0) from the 180 kg runs that every se
 run), are inside every model's training range at s = 1. Run 6 is not drawn: its 1.6 Hz lift-pressure oscillation
 would carry about half of the set's m = 5 damage, so the damage gains would describe that one run (sequence.ratio
 reports it apart for the same reason). P is the pressure part (its 28 pressure x pose terms) on the
-lift gauges of M0 fitted on the fold's whole training pool, validation runs included. At s = 1.3, above the median
-same-pose 278 kg load of the 180 kg runs (strain/force_ratio.py), against s = 1:
+lift gauges of M0 fitted on the fold's whole training pool, validation runs included. At s = 1.3, above 1.24, the median
+same-pose lift force of 278 kg relative to 180 kg (strain/force_ratio.py), against s = 1:
 - scaling gain g(s) = sum_runs <y_s - y_1, P> / ((s - 1) sum_runs <P, P>) on the lift gauges: 1 for an output whose
   response to the pressures scales like M0's pressure part, below 1 when the output stops growing with the pressures.
 - damage gain: [D(y_s) / D(y_1)] / [D(M0_s) / D(M0_1)], D summed over the runs and lift gauges at fc 5 Hz, m = 3 and 5:

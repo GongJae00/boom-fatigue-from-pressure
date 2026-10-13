@@ -1,7 +1,7 @@
 [project]
 name = "boom-fatigue-from-pressure"
 version = "0.1.0"
-description = "Boom fatigue damage of the PATU655 crane from cylinder pressures and boom angles"
+description = "Fatigue Damage Estimation of Hydraulic Crane Booms: Neural Network Extrapolation to Heavy Payloads via a Statics-Based Output Structure"
 requires-python = ">=3.12"
 dependencies = [
     "numpy",

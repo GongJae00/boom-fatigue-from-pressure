@@ -10,7 +10,8 @@ this records, on run 6 and on the fold's other 180 kg runs:
   ratio_stored    the four-gauge m = 5 damage ratio at fc 5 Hz of the head as trained, the run6_all_m5 of sequence.ratio
                   up to the order of float32 operations (here the bound is applied per window before averaging)
   ratio_clipped   the same with G and H clipped, sample by sample, to the 0.5-99.5 % range they take on the other
-                  180 kg runs: how much of the over-prediction comes from coefficients that leave their ordinary range
+                  180 kg runs: a post hoc diagnostic of how the ratio moves when the coefficients are held to their
+                  ordinary range, not a test of the cause
 
 The clipping uses the held-out 180 kg runs themselves, so it is a diagnosis, not a method: a post hoc analysis.
 

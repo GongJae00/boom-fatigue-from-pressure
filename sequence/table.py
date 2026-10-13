@@ -1,4 +1,5 @@
-"""Table 1 of the paper: each backbone with a direct output and with the statics head, the 278 kg payload held out.
+"""The backbone table, the source of Tables 2 and 3 of the paper: each backbone with a direct output and with the
+statics head, the 278 kg payload held out.
 
 Read from results/sequence/ratio.csv and scaling.csv; each value column summarises seeds 20-22.
 - In-range gate: the seed-median lift-boom strain R^2 (R2_lift) on the 95 kg and the 180 kg folds. A row passes when
@@ -8,7 +9,8 @@ Read from results/sequence/ratio.csv and scaling.csv; each value column summaris
   and before the Mamba-2, LTI SSM and ReLU TCN heads were trained.
 - Run 6: the four-gauge m = 5 ratio of run 6 alone, from the 180 kg fold (min, max).
 - d5: the m = 5 damage gain of the pressure-scaling sweep at s = SCALE, the model's damage growth relative to M0's;
-  SCALE lies above the median same-pose 278 kg load of the 180 kg runs (strain/force_ratio.py). 1 for M0.
+  SCALE lies above 1.24, the median same-pose lift force of 278 kg relative to 180 kg (strain/force_ratio.py). 1 for
+  M0 by definition.
 The ranking of the pressure-scaling test: Spearman correlation between d5 and the 278 kg four-gauge m = 5 ratio over
 the direct models of the five backbones (15 models) and over the five backbone medians, since seeds are not
 independent units; the first also on the sweep with run 6 in its twelve runs, the set on which the threshold

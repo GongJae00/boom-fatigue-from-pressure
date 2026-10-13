@@ -1,26 +1,34 @@
-"""The paper's figures, written to paper/figs/<name>.pdf and .png (80 mm wide in a column, the overview 160 mm across
-both), and its Table 1, written to paper/tables/table1.csv.
+"""The paper's figures, written to paper/figs/<name>.pdf and .png at their print width (80 mm in a column, 160 mm
+across both), and its tables, written to paper/tables/<name>.csv.
 
-    uv run python -m figures.paper [overview force_ratio validation extrapolation table1]
+    uv run python -m figures.paper [overview validation head_effect table1 table2 table3]
 
-overview       Fig. 1. (a) The crane, its inputs and its gauges; (b) the statics model; (c) the direct output and the
-               statics head of a sequence model.
-force_ratio    Fig. 2. The same-pose lift force of each payload relative to 180 kg.
-validation     Fig. 3. (a) Held-out-payload damage ratio of the statics model; (b) its spread against calibration runs.
-extrapolation  Fig. 4. The pressure-scaling damage gain d5(1.3) against the 278 kg damage ratio of the sequence models.
-table1         Table 1. Every backbone and output path with its form at a fixed pose, the scaling gains γ(1.3) (the
-               code's g) and d5(1.3), and the damage ratios at 278 kg and on run 6.
+overview     Fig. 1 (160 mm). (a) The crane, its inputs and its gauges; (b) the three strain estimates: the statics
+             model, a sequence network's direct output, and its statics head, in which the pressures bypass the network
+             and multiply the coefficients it outputs; (c) the damage test: rainflow counting and Miner's rule, one
+             payload held out at a time, and the damage ratio.
+validation   Fig. 2 (80 mm). (a) Held-out-payload damage ratio of the statics model, per payload and per run type;
+             (b) the share of fresh groups of 30 calibrations meeting the calibration criterion against the number of
+             gauged calibration runs. Each panel carries its name; guides mark the criterion's intervals and 20 runs.
+head_effect  Fig. 3 (80 mm). Each backbone's direct output joined to its statics head, per seed: the 278 kg damage
+             ratio against (a) the strain R² with 95 kg and with 180 kg held out and (b) the damage gain d5(1.3),
+             with the allowance band, a d5 = 1 guide in (b), and each group named in the panel.
+table1       Table 1. Per payload: step and trajectory runs, step-run supply pressure and same-pose lift force.
+table2       Table 2. The direct outputs and the statics model: output form at a fixed pose, strain R², 278 kg damage
+             ratios and the damage gain d5(1.3).
+table3       Table 3. The statics heads, the magnitude-input control and the statics model: 278 kg strain R², the damage
+             ratios with 95, 180 (and run 6) and 278 kg (and its 90-bar runs) held out, and d5(1.3).
 
-Every number is read from results/: overview and force_ratio from strain/force_ratio.csv, validation from damage/ratio_payload.csv,
-damage/ratio.csv and calibration/fresh_draws*.csv, extrapolation from sequence/ratio.csv, sequence/scaling.csv and
-sequence/table_backbones.csv (sequence.table writes the last and joins the first two). The crane is drawn from the
-geometry in strain/physics.py. Each function's docstring says what its figure plots.
+Every number is read from results/: damage/ratio*.csv, damage/run_damage.csv, calibration/fresh_draws_summary.csv,
+strain/force_ratio.csv, sequence/ratio.csv, sequence/scaling.csv and sequence/table_backbones.csv. The crane is drawn
+from the geometry in strain/physics.py. Damage ratios of the sequence models are four-gauge ratios at fc 5 Hz and
+m = 5, as min-max over the three training seeds.
 
-Style of the journal's two-column page: Times New Roman, 8 pt labels, 7 pt ticks and notes.
-Colours keep one meaning across the figures: blue the statics model and its inputs, ink the strain gauges, orange the
-sequence models with a direct output, aqua the same backbones with the statics head, gray payloads and references.
-Where several damage cells appear, the S-N exponent is the fill (open m = 3, filled m = 5) and the low-pass cutoff the
-marker (square 2 Hz, circle 5 Hz).
+One visual system: ink for the statics model, gray for the direct output of a sequence model, blue for the statics
+head; the marker shape is the backbone in Fig. 3, and in Fig. 2 the shape is the low-pass cutoff (square 2 Hz, circle
+5 Hz) and the fill the S-N exponent (open m = 3, filled m = 5). Times New Roman, labels 8 pt, ticks 7.5 pt. Tables give
+two header rows where "<" and "^" join cells (write_table); in the body too, "<" joins a cell to the one on its left
+and "^" to the one above, as for the output form the Transformer, LTI SSM and Mamba-2 share in Table 2.
 """
 import sys
 from pathlib import Path
@@ -30,35 +38,60 @@ matplotlib.use("Agg")
 import matplotlib.pyplot as plt
 from matplotlib.lines import Line2D
 from matplotlib.patches import FancyArrowPatch, FancyBboxPatch
+from matplotlib.transforms import offset_copy
 import numpy as np
 import pandas as pd
-from scipy.stats import spearmanr
 
 from damage.miner import CELLS
-from sequence.table import SCALE, TABLE_ROWS, heavy_payload_points
+from sequence.table import RECOVERY, SCALE
 from strain import physics
 
 ROOT = Path(__file__).resolve().parents[1]
-RESULTS, FIGS = ROOT / "results", ROOT / "paper" / "figs"
+RESULTS, FIGS, TABLES = ROOT / "results", ROOT / "paper" / "figs", ROOT / "paper" / "tables"
 MM = 1 / 25.4
-WIDTH = 80 * MM
-INK, MUTED, GRID, BAND = "#0b0b0b", "#52514e", "#d9d8d4", "#ecebe7"
-BLUE, ORANGE, AQUA, GRAY = "#2a78d6", "#eb6834", "#1baf7a", "#8a8984"
-STATICS, GAUGE, DIRECT, HEAD = BLUE, INK, ORANGE, AQUA
+COLUMN = 80 * MM
+INK, MUTED, GRID, BAND = "#1b1b1b", "#5a5955", "#dcdad5", "#eeede9"
+STATICS, DIRECT, HEAD, LIGHT = INK, "#9a9893", "#3b6ea8", "#c9c7c1"
 plt.rcParams.update({
     "font.family": "serif", "font.serif": ["Times New Roman", "Liberation Serif"], "mathtext.fontset": "stix",
-    "font.size": 8, "axes.labelsize": 8, "axes.titlesize": 8, "xtick.labelsize": 7, "ytick.labelsize": 7,
-    "legend.fontsize": 7, "axes.linewidth": 0.6, "xtick.major.width": 0.6, "ytick.major.width": 0.6,
+    "font.size": 8, "axes.labelsize": 8, "axes.titlesize": 8, "xtick.labelsize": 7.5, "ytick.labelsize": 7.5,
+    "legend.fontsize": 7.5, "axes.linewidth": 0.7, "xtick.major.width": 0.7, "ytick.major.width": 0.7,
     "xtick.major.size": 2.5, "ytick.major.size": 2.5, "axes.spines.top": False, "axes.spines.right": False,
-    "axes.edgecolor": MUTED, "axes.labelcolor": INK, "xtick.color": MUTED, "ytick.color": MUTED, "text.color": INK,
+    "axes.edgecolor": INK, "axes.labelcolor": INK, "xtick.color": INK, "ytick.color": INK, "text.color": INK,
     "legend.frameon": False, "pdf.fonttype": 42, "ps.fonttype": 42, "savefig.dpi": 600, "savefig.bbox": "standard",
     "figure.constrained_layout.use": True, "figure.constrained_layout.h_pad": 0.02,
     "figure.constrained_layout.w_pad": 0.02,
 })
 
-BUDGET_RUNS = 20  # the calibration budget the paper reports, marked in Fig. 3(b)
-BACKBONE_MARKERS = {"Transformer": "o", "LSTM": "s", "Mamba-2": "^", "LTI SSM": "v", "ReLU TCN": "D",
-                    "Homogeneous TCN": "h"}
+# backbone: (direct-output model, statics-head model, marker), grouped by their output form at a fixed pose: a bounded
+# hidden state, a piecewise linear map, then a linear path with normalized branches, where the LTI SSM sits beside
+# Mamba-2, of which it is the ablation without selection
+BACKBONES = {
+    "LSTM": ("lstm", "lstm_head", "s"),
+    "ReLU TCN": ("relu_tcn", "relu_tcn_bounded_head", "D"),
+    "Transformer": ("transformer", "transformer_bounded_head", "o"),
+    "LTI SSM": ("lti_ssm", "lti_ssm_bounded_head", "v"),
+    "Mamba-2": ("mamba2", "mamba2_bounded_head", "^"),
+}
+# Fig. 3: where each group of points is named, (x, y, alignment) in data coordinates of panels (a) and (b).
+# The statics model is named right above its stars in (a), where the seeds' stars lie apart, and by a leader in (b),
+# where they coincide at d5 = 1.
+OUTPUT_LABELS = (((0.9395, 0.50, "right"), (0.9395, 0.80, "right"), (0.9066, 1.09, "center")),
+                 ((0.72, 0.425, "left"), (0.94, 1.21, "center"), (0.993, 0.74, "right")))
+# The Transformer head whose network also reads the four chamber pressures |p_i|.
+CONTROL = "transformer_bounded_magnitude_head"
+# Output of each direct model at a fixed pose, read from the architecture (sequence/networks.py): the LSTM reads out a
+# bounded hidden state; the ReLU TCN, residual but without normalization, is piecewise linear in its input; the
+# Transformer, Mamba-2 and LTI SSM blocks keep a residual path linear in the input beside branches that read the
+# normalized input.
+OUTPUT_FORM = {
+    "M0": "Linear in pressure",
+    "transformer": "Linear path,\nnormalized branches",
+    "lstm": "Bounded hidden state",
+    "mamba2": "Linear path,\nnormalized branches",
+    "lti_ssm": "Linear path,\nnormalized branches",
+    "relu_tcn": "Piecewise linear",
+}
 
 
 def save(fig, name):
@@ -69,16 +102,37 @@ def save(fig, name):
 
 
 def panel_label(ax, text):
-    ax.set_title(text, loc="left", fontsize=7, color=INK, pad=3)
+    """The panel's name above its axes, bold, as "(a) Name"; the figure title names the whole figure."""
+    ax.set_title(text, loc="left", fontsize=8, fontweight="bold", color=INK, pad=3)
+
+
+def number(value):
+    """Two decimals below 10 and whole numbers from 10, as the run-6 blow-ups need; a minus sign, not a hyphen."""
+    text = f"{value:.2f}" if abs(value) < 10 else f"{value:.0f}"
+    return text.replace("-", "\u2212")
+
+
+def ratio_range(values):
+    """'0.47–0.75' over the given values, or one value when both ends print alike."""
+    low, high = number(np.min(values)), number(np.max(values))
+    return low if low == high else f"{low}–{high}"
+
+
+def sequence_results():
+    """Per model and seed: the strain R² and the four-gauge damage ratios of each held-out payload, with d5(1.3)."""
+    ratio = pd.read_csv(RESULTS / "sequence" / "ratio.csv")
+    sweep = pd.read_csv(RESULTS / "sequence" / "scaling.csv")
+    d5 = sweep[sweep.s == SCALE][["model", "seed", "damage_gain_m5"]].rename(columns={"damage_gain_m5": "d5"})
+    return ratio, d5
 
 
 def cell_style(fc, m):
     """Marker of a damage cell of the statics model: square at 2 Hz, circle at 5 Hz; open at m = 3, filled at m = 5."""
-    return dict(marker="s" if fc == 2 else "o", ms=3.2 if fc == 2 else 3.6, mec=STATICS, mew=0.8,
+    return dict(marker="s" if fc == 2 else "o", ms=3.6 if fc == 2 else 4.0, mec=STATICS, mew=0.8,
                 mfc=STATICS if m == 5 else "white", ls="none")
 
 
-def draw_crane(a, payloads):
+def draw_crane(a):
     """Side view of the crane at a lift angle of 20 deg and a jib angle of -70 deg on the axes a: the chamber
     pressures of the lift and jib cylinders and the two boom inclinations are the inputs, gauges 1, 4, 5 (lift boom)
     and 2 (jib) the reference. The jib-cylinder linkage is schematic."""
@@ -90,298 +144,323 @@ def draw_crane(a, payloads):
     a.axis("off")
 
     base = -1.25  # the pillar is cut short of its 1.75 m
-    a.plot([0.08, 0.05, -0.05, -0.08], [base, 0, 0, base], color=GRAY, lw=0.9)
-    a.plot([-0.3, 0.45], [base, base], color=GRAY, lw=1.4)
+    a.plot([0.08, 0.05, -0.05, -0.08], [base, 0, 0, base], color=MUTED, lw=0.9)
+    a.plot([-0.3, 0.45], [base, base], color=MUTED, lw=1.4)
     a.plot(*np.array([lift((-0.12, 0)), lift(physics.J2 + (0.06, 0))]).T, color=INK, lw=3.0, solid_capstyle="round")
-    a.plot(*np.array([j2, tilt((0.12, 0.30))]).T, color=GRAY, lw=0.9)
+    a.plot(*np.array([j2, tilt((0.12, 0.30))]).T, color=MUTED, lw=0.9)
     a.plot(*np.array([tilt((-0.15, 0.30)), tilt((1.75, 0.30))]).T, color=INK, lw=2.4, solid_capstyle="round")
     tip = tilt(physics.TIP)
-    a.plot(*np.array([tilt((1.55, 0.337)), tip]).T, color=GRAY, lw=1.4)
-    a.plot([tip[0], tip[0]], [tip[1], tip[1] - 0.18], color=GRAY, lw=0.6)
-    a.add_patch(plt.Circle((tip[0], tip[1] - 0.28), 0.10, color=GRID, zorder=3))
-    a.text(tip[0] + 0.18, tip[1] - 0.28, f"Payload\n{min(payloads)}–{max(payloads)} kg", va="center", fontsize=6.5)
+    a.plot(*np.array([tilt((1.55, 0.337)), tip]).T, color=MUTED, lw=1.4)
+    a.plot([tip[0], tip[0]], [tip[1], tip[1] - 0.18], color=MUTED, lw=0.6)
+    a.add_patch(plt.Circle((tip[0], tip[1] - 0.28), 0.10, color=LIGHT, zorder=3))
 
     rod = lift(physics.LIFT_ROD_PIN)
     pillar_pin = np.asarray(physics.PILLAR_PIN, float)
-    a.plot(*np.array([pillar_pin, rod]).T, color=STATICS, lw=2.0, solid_capstyle="butt")
+    a.plot(*np.array([pillar_pin, rod]).T, color=MUTED, lw=2.2, solid_capstyle="butt")
     jib_cylinder = lift((0.55, 0.23)), lift((2.60, 0.23))
-    a.plot(*np.array(jib_cylinder).T, color=STATICS, lw=1.7, solid_capstyle="butt")
-    a.plot(*np.array([jib_cylinder[1], tilt((-0.10, 0.30))]).T, color=GRAY, lw=0.7)
-    a.plot([0.06, pillar_pin[0]], [pillar_pin[1]] * 2, color=GRAY, lw=0.9)  # bracket of the cylinder base
-    for p in (np.zeros(2), pillar_pin, rod, j2):
+    a.plot(*np.array(jib_cylinder).T, color=MUTED, lw=1.9, solid_capstyle="butt")
+    a.plot(*np.array([jib_cylinder[1], tilt((-0.10, 0.30))]).T, color=MUTED, lw=0.7)
+    a.plot(*np.array([lift((0.55, 0.0)), jib_cylinder[0]]).T, color=MUTED, lw=0.9)  # its bracket on the lift boom
+    a.plot([0.06, pillar_pin[0]], [pillar_pin[1]] * 2, color=MUTED, lw=0.9)  # bracket of the cylinder base
+    for p in (np.zeros(2), pillar_pin, rod, j2, jib_cylinder[0]):
         a.plot(*p, "o", ms=2.8, mfc="white", mec=INK, mew=0.6, zorder=4)
 
-    def note(xy, text, offset, ha="left"):
-        a.annotate(text, xy, xytext=np.asarray(xy) + offset, fontsize=6.5, ha=ha, va="center",
+    def note(xy, text, at, ha="left"):
+        a.annotate(text, xy, xytext=at, fontsize=7, ha=ha, va="center", linespacing=1.15,
                    arrowprops=dict(arrowstyle="-", lw=0.5, color=MUTED, shrinkA=1, shrinkB=1.5))
 
-    note((pillar_pin + rod) / 2, "Lift cylinder\n$p_{A1}$, $p_{B1}$", (0.45, -0.05))
-    note((jib_cylinder[0] + jib_cylinder[1]) / 2, "Jib cylinder $p_{A2}$, $p_{B2}$", (-0.65, 0.42), ha="center")
     gauge_lift, gauge_jib = lift((0.745, 0.0)), tilt(physics.JIB_SECTION)
     incl1, incl2 = lift((1.20, 0.06)), tilt((0.75, 0.38))
     for p in (gauge_lift, gauge_jib):
-        a.plot(*p, "s", ms=3.8, color=GAUGE, mec="white", mew=0.5, zorder=5)
+        a.plot(*p, "s", ms=4.0, color=INK, mec="white", mew=0.5, zorder=5)
     for p in (incl1, incl2):
-        a.plot(*p, "D", ms=3.4, color=STATICS, mec="white", mew=0.5, zorder=5)
-    note(gauge_lift, "Gauges 1, 4, 5", (-0.75, 0.42), ha="center")
-    note(gauge_jib, "Gauge 2", (0.45, 0.15))
-    note(incl1, r"Inclinometer $\theta_1$", (0.25, -0.38))
-    note(incl2, r"Inclinometer $\theta_2$", (0.45, -0.12))
-    a.update_datalim([(-0.65, 0.0), (4.9, 0.0)])  # room for the labels; the aspect sets the rest of the view
+        a.plot(*p, "D", ms=3.6, color=MUTED, mec="white", mew=0.5, zorder=5)
+    note((pillar_pin + rod) / 2, "Lift cylinder", (0.62, -0.95))
+    note((jib_cylinder[0] + jib_cylinder[1]) / 2, "Jib cylinder", (0.85, 1.42), ha="center")
+    note(gauge_lift, "Gauges 1, 4, 5", (0.62, -0.30))
+    note(incl1, "$\\theta_1$", (2.30, -0.02))
+    note(gauge_jib, "Gauge 2", (3.55, 1.05))
+    note(incl2, "$\\theta_2$", (3.75, 0.35))
+    a.text(tip[0], tip[1] - 0.45, "Payload", ha="center", va="top", fontsize=7)
+    a.plot(-0.45, -1.62, "D", ms=3.6, color=MUTED, mec="white", mew=0.5)
+    a.text(-0.32, -1.62, "Inclinometer", fontsize=7, va="center")
+    a.plot(1.55, -1.62, "s", ms=4.0, color=INK, mec="white", mew=0.5)
+    a.text(1.68, -1.62, "Strain gauge", fontsize=7, va="center")
+    a.update_datalim([(-0.6, -1.75), (4.3, 1.55)])
     a.margins(0.02)
 
 
-def box(ax, x, y, w, h, text, ec=INK, weight="normal"):
-    """A rounded box in mm with centred 6.5 pt text."""
-    ax.add_patch(FancyBboxPatch((x, y), w, h, boxstyle="round,pad=0,rounding_size=0.8", fc="white", ec=ec, lw=0.7,
+def box(ax, x, y, w, h, text, ec=INK, fc="white", fontsize=7.5, lw=0.8, weight="normal"):
+    """A rounded box in mm with the text centred on its letters. va="center" centres the line box, which keeps a
+    descender's depth below the baseline even where no letter descends, so the text is lowered by half that depth."""
+    ax.add_patch(FancyBboxPatch((x, y), w, h, boxstyle="round,pad=0,rounding_size=0.8", fc=fc, ec=ec, lw=lw,
                                 zorder=2))
-    ax.text(x + w / 2, y + h / 2, text, ha="center", va="center", fontsize=6.5, linespacing=1.2, zorder=3,
-            weight=weight)
+    lowered = offset_copy(ax.transData, fig=ax.figure, y=-0.11 * fontsize, units="points")
+    ax.text(x + w / 2, y + h / 2, text, ha="center", va="center", fontsize=fontsize, linespacing=1.2, zorder=3,
+            weight=weight, transform=lowered)
 
 
-def arrow(ax, p, q, color=INK):
-    ax.add_patch(FancyArrowPatch(p, q, arrowstyle="-|>,head_length=1.6,head_width=0.9", mutation_scale=1, lw=0.7,
-                                 color=color, shrinkA=0, shrinkB=0, zorder=3))
+def arrow(ax, p, q, color=INK, style="-|>", connection="arc3"):
+    ax.add_patch(FancyArrowPatch(p, q, arrowstyle=f"{style},head_length=1.6,head_width=0.9", mutation_scale=1,
+                                 lw=0.7, color=color, shrinkA=0, shrinkB=0, connectionstyle=connection, zorder=3))
 
 
 def overview():
-    """Fig. 1 (full width) What is measured, the statics model, and the two output forms of a sequence model.
-    (a) The crane, its inputs and its gauges; (b) the statics model: at a fixed pose the strain is linear in the
-    cylinder pressures, with pose-dependent coefficients, and the damage follows by rainflow counting and Miner's rule;
-    (c) a sequence network either outputs the strain directly or, as the statics head, outputs coefficients from the
-    pose and the pressure ratios that are then multiplied by the pressures."""
-    payloads = pd.read_csv(RESULTS / "strain" / "force_ratio.csv").payload
-    W, H = 160, 58
+    """Fig. 1 (full width) What is measured, the three strain estimates, and how they are scored.
+    (a) The crane: the four chamber pressures of the two cylinders and the two boom inclinations are the inputs, the
+    strain gauges the reference. (b) The statics model writes the strain at a fixed pose as linear in the pressures
+    with pose-dependent coefficients; a sequence network either outputs the strain directly or, as the statics head,
+    reads only the inclinations and the normalized pressures p/|p| and outputs coefficients G and a pose term H that the
+    pressures multiply outside the network. (c) Each strain estimate gives the damage D by rainflow counting and
+    Miner's rule; one payload is held out at a time and scored by the damage ratio against the gauges (the sequence
+    models only 95, 180 and 278 kg, since 148 kg has two runs); 278 kg is heavier than any payload in its training."""
+    W, H = 160, 55  # lanes and boxes below are placed for this height
     fig = plt.figure(figsize=(W * MM, H * MM), layout="none")
-    ax = fig.add_axes([0, 0, 1, 1])
+    ax = fig.add_axes((0, 0, 1, 1))
     ax.set_xlim(0, W); ax.set_ylim(0, H); ax.axis("off")
-    top = H - 2.5
-    title = {"fontsize": 7.5, "weight": "bold", "va": "top"}
+    top = H - 2
+    title = {"fontsize": 8, "weight": "bold", "va": "top"}
 
-    ax.text(1, top, "(a) Crane, inputs and gauges", **title)
-    crane = fig.add_axes([0.0, 0.02, 56 / W, (H - 9) / H])
-    draw_crane(crane, list(payloads))
+    ax.text(1, top, "(a) Crane and sensors", **title)
+    crane = fig.add_axes((0.0, 0.02, 51 / W, (H - 8) / H))
+    draw_crane(crane)
 
-    x0 = 60
-    ax.text(x0, top, "(b) Statics model", **title)
-    box(ax, x0, 40, 22, 8, "Cylinder pressures\n$p_{A1}, p_{B1}, p_{A2}, p_{B2}$", ec=STATICS)
-    box(ax, x0 + 25, 40, 20, 8, "Boom inclinations\n$\\theta_1, \\theta_2$", ec=STATICS)
-    arrow(ax, (x0 + 11, 40), (x0 + 11, 33))
-    arrow(ax, (x0 + 35, 40), (x0 + 35, 33))
-    box(ax, x0, 22, 45, 11, "Strain at gauge $j$\n$\\varepsilon_j = \\Sigma_i\\, g_{ij}(\\theta)\\, p_i + h_j(\\theta)$")
-    arrow(ax, (x0 + 22.5, 22), (x0 + 22.5, 18))
-    box(ax, x0, 10, 45, 8, "Rainflow counting and Miner's rule\nDamage $D$")
-    ax.text(x0 + 22.5, 6.5, "$g$ and $h$ calibrated on gauged runs", ha="center", va="center", fontsize=6.3,
-            color=MUTED)
+    x0 = 55
+    ax.text(x0, top, "(b) Strain estimates", **title)
+    lanes = {"Statics model": (41.5, STATICS), "Direct output of a sequence network": (28, MUTED),
+             "Statics head of the same network": (14.5, HEAD)}
+    for name, (y, color) in lanes.items():
+        ax.text(x0, y + 4.6, name, fontsize=7.5, weight="bold", color=color, va="bottom")
+        box(ax, x0, y - 3.8, 11, 7.6, "$p$, $\\theta$")
+    y = lanes["Statics model"][0]
+    arrow(ax, (x0 + 11, y), (x0 + 15, y))
+    box(ax, x0 + 15, y - 3.8, 49, 7.6, "$\\varepsilon_j = \\Sigma_i\\, g_{ij}(\\theta)\\, p_i + h_j(\\theta)$",
+        ec=STATICS)
+    y = lanes["Direct output of a sequence network"][0]
+    arrow(ax, (x0 + 11, y), (x0 + 15, y))
+    box(ax, x0 + 15, y - 3.8, 49, 7.6, "Network outputs $\\varepsilon_j$", ec=DIRECT)
+    y = lanes["Statics head of the same network"][0]
+    arrow(ax, (x0 + 11, y), (x0 + 21, y))
+    ax.text(x0 + 16, y + 0.8, "$\\theta$, $p/|p|$", fontsize=7, ha="center", va="bottom", color=MUTED)
+    box(ax, x0 + 21, y - 3.8, 18, 7.6, "Network\noutputs $G_{ij}$, $H_j$", ec=HEAD)
+    arrow(ax, (x0 + 39, y), (x0 + 43, y), color=HEAD)
+    box(ax, x0 + 43, y - 3.8, 21, 7.6, "$\\varepsilon_j = \\Sigma_i\\, G_{ij}\\, p_i + H_j$", ec=HEAD)
+    arrow(ax, (x0 + 5.5, y - 3.8), (x0 + 53.5, y - 3.8), color=HEAD, connection="arc3,rad=0.16")
+    ax.text(x0 + 29.5, y - 10.4, "Pressure bypass", fontsize=7, ha="center", va="center", color=HEAD)
 
-    x1 = 111
-    ax.text(x1, top, "(c) Sequence models", **title)
-    box(ax, x1, 40, 47, 8, "Pressures $p$ and inclinations $\\theta$ over time")
-    arrow(ax, (x1 + 11, 40), (x1 + 11, 34))
-    arrow(ax, (x1 + 36, 40), (x1 + 36, 34))
-    box(ax, x1, 24, 22, 10, "Sequence network\noutputs the strain", ec=DIRECT)
-    box(ax, x1 + 25, 24, 22, 10, "Same network reads\n$\\theta$ and $p/|p|$ only,\noutputs $G$ and $H$", ec=HEAD)
-    arrow(ax, (x1 + 11, 24), (x1 + 11, 18))
-    arrow(ax, (x1 + 36, 24), (x1 + 36, 18))
-    box(ax, x1, 10, 22, 8, "Direct output\nstrain $\\varepsilon$", ec=DIRECT)
-    box(ax, x1 + 25, 10, 22, 8, "Statics head\n$\\varepsilon = \\Sigma\\, G\\, p + H$", ec=HEAD)
-    ax.text(x1 + 11, 6.5, "Grows less with pressure", ha="center", va="center", fontsize=6.3, color=DIRECT)
-    ax.text(x1 + 36, 6.5, "Linear in pressure at a fixed\npose and pressure ratio", ha="center", va="center",
-            fontsize=6.3, color=HEAD, linespacing=1.15)
+    x1 = 126
+    collect = x0 + 67.5
+    for y, _ in lanes.values():
+        ax.plot([x0 + 64, collect], [y, y], color=INK, lw=0.7)
+    ax.plot([collect, collect], [lanes["Statics head of the same network"][0], lanes["Statics model"][0]], color=INK,
+            lw=0.7)
+    arrow(ax, (collect, 41.5), (x1, 41.5))
+    ax.text(x1, top, "(c) Damage test", **title)
+    box(ax, x1, 37, 33, 9, "Rainflow counting and\nMiner's rule: damage $D$")
+    arrow(ax, (x1 + 16.5, 37), (x1 + 16.5, 34))
+    box(ax, x1, 26, 33, 8, "Damage ratio\n$R = \\Sigma D_{\\mathrm{est}} \\,/\\, \\Sigma D_{\\mathrm{meas}}$")
+    ax.text(x1, 22.6, "Payload held out in turn", fontsize=7.5, va="center")
+    for k, payload in enumerate((95, 148, 180, 278)):
+        heavy = payload == 278
+        box(ax, x1 + (k % 2) * 17, 15.6 - (k // 2) * 5.6, 16, 4.6, f"{payload} kg", fontsize=7,
+            lw=1.4 if heavy else 0.8, weight="bold" if heavy else "normal")
+    ax.text(x1, 8.4, "148 kg: statics model only\n278 kg: beyond training payloads", fontsize=7, va="top",
+            linespacing=1.15)
     save(fig, "overview")
 
 
-def force_ratio():
-    """Fig. 2 Same-pose lift-cylinder force of each payload: net lift-cylinder force over the median 180 kg force in the
-    same pose (boxes: quartiles, whiskers: 10-90 %; the 180 kg row is the spread within one pose), with the dashed line
-    at s = 1.3, the pressure scale of the scaling test in Fig. 4."""
-    F = pd.read_csv(RESULTS / "strain" / "force_ratio.csv").sort_values("payload", ascending=False)
-    fig, b = plt.subplots(figsize=(WIDTH, 30 * MM))
-    stats = [dict(med=r.ratio_p50, q1=r.ratio_p25, q3=r.ratio_p75, whislo=r.ratio_p10, whishi=r.ratio_p90, fliers=[])
-             for r in F.itertuples()]
-    heavy = (F.payload > F.reference_payload).values
-    boxes = b.bxp(stats, orientation="horizontal", widths=0.55, patch_artist=True, showfliers=False,
-                  medianprops=dict(color=INK, lw=1.0), whiskerprops=dict(color=MUTED, lw=0.7),
-                  capprops=dict(color=MUTED, lw=0.7), boxprops=dict(lw=0.7))
-    for patch, is_heavy in zip(boxes["boxes"], heavy):
-        patch.set(facecolor=GRID if is_heavy else "white", edgecolor=INK if is_heavy else MUTED)
-    b.set_yticks(range(1, len(F) + 1), [f"{p} kg" for p in F.payload])
-    b.axvline(1.0, color=MUTED, lw=0.5, zorder=0)
-    b.axvline(SCALE, color=INK, lw=0.7, ls=(0, (3, 2)), zorder=0)
-    b.text(SCALE + 0.01, len(F) + 0.45, f"Scaling test, $s$ = {SCALE}", fontsize=7, va="center")
-    b.set_ylim(0.4, len(F) + 0.75)
-    b.set_xlim(0.6, 1.5)
-    b.tick_params(axis="y", length=0)
-    b.spines["left"].set_visible(False)
-    b.set_xlabel(f"Lift-cylinder force / {F.reference_payload.iloc[0]} kg force in the same pose")
-    save(fig, "force_ratio")
-
-
 def validation():
-    """Fig. 3 Accuracy and calibration effort of the statics model: four-gauge damage ratio (a) with each payload held
-    out of calibration, per payload and over all step or all trajectory runs, and (b) for maps calibrated on K runs
-    spread over three payloads (median and 5-95 % of 300 draws). The band marks +-10 %, the dotted lines +-20 %, and the
-    note at K = 20 the share of fresh 30-draw sets that meet the convergence criterion.
-
-    Criterion (damage.ratio.converged): median within +-10 % and 90 % of draws within +-20 % in all four (fc, m) cells;
-    pass rates over the two draw seeds of calibration.fresh_draws."""
+    """Fig. 2 Accuracy and calibration effort of the statics model. (a) Four-gauge damage ratio with each payload held
+    out of calibration, per payload and over all step or all trajectory runs; the band marks +-10 %, the dotted lines
+    +-20 %. (b) Share of groups of 30 calibrations, each on K runs spread over three payloads, that meet the calibration
+    criterion (damage.ratio.converged: median within +-10 % and at least 90 % of the 30 within +-20 %, in all four
+    cells), picked from 150 fresh draws per K; the bar spans the two fresh draw sets (post hoc,
+    calibration.fresh_draws)."""
     per_payload = pd.read_csv(RESULTS / "damage" / "ratio_payload.csv")
     per_mode = pd.read_csv(RESULTS / "damage" / "ratio.csv")
-    draws = pd.read_csv(RESULTS / "calibration" / "fresh_draws.csv")
-    summary = pd.read_csv(RESULTS / "calibration" / "fresh_draws_summary.csv")
+    pass_rate = pd.read_csv(RESULTS / "calibration" / "fresh_draws_summary.csv")
     offsets = dict(zip(CELLS, (-0.27, -0.09, 0.09, 0.27)))
-    low, high = 0.72, 1.38
 
-    fig, (a, b) = plt.subplots(2, 1, figsize=(WIDTH, 56 * MM))
-    for ax in (a, b):
-        ax.axhspan(0.9, 1.1, color=BAND, lw=0, zorder=0)
-        ax.axhline(1.0, color=MUTED, lw=0.5, zorder=1)
-        ax.set_ylim(low, high)
-        ax.set_ylabel("Damage ratio")
+    fig, (a, b) = plt.subplots(2, 1, figsize=(COLUMN, 65 * MM), height_ratios=(1.6, 1))
+    fig.get_layout_engine().set(hspace=0.16)  # room between (a)'s group labels and (b)'s name
+    a.axhspan(0.9, 1.1, color=BAND, lw=0, zorder=0)
+    for level in (0.8, 1.2):
+        a.axhline(level, color=MUTED, lw=0.6, ls=(0, (1, 1.5)), zorder=1)
+    a.axhline(1.0, color=MUTED, lw=0.7, zorder=1)
+    a.set_ylim(0.72, 1.38)
+    for level, text in ((1.1, "±10 %"), (1.2, "±20 %")):  # the calibration criterion's two intervals, labelled once
+        a.text(1.0, level, text, transform=a.get_yaxis_transform(), ha="right", va="bottom", fontsize=7,
+               color=MUTED)
+    a.set_ylabel("Damage ratio")
 
     payloads = sorted(per_payload.payload.unique())
     groups = ([(f"{P} kg", x, per_payload[per_payload.payload == P]) for x, P in enumerate(payloads)]
-              + [(mode.capitalize(), len(payloads) + 0.6 + k, per_mode[per_mode["mode"] == mode])
+              + [(mode.capitalize(), len(payloads) + 0.7 + 1.35 * k, per_mode[per_mode["mode"] == mode])
                  for k, mode in enumerate(("step", "trajectory"))])
     for _, x, rows in groups:
         for fc, m in CELLS:
             value = rows[(rows.fc == fc) & (rows.m == m)].ratio.item()
             a.plot(x + offsets[fc, m], value, zorder=3, **cell_style(fc, m))
     a.set_xticks([x for _, x, _ in groups], [label for label, _, _ in groups])
-    a.set_xlim(-0.5, groups[-1][1] + 0.5)
+    a.set_xlim(-0.5, groups[-1][1] + 0.75)
     a.axvline(len(payloads) - 0.2, color=GRID, lw=0.6)
-    for text, x in (("Held-out payload", (len(payloads) - 1) / 2), ("All payloads", len(payloads) + 1.1)):
-        a.annotate(text, (x, 0), xycoords=("data", "axes fraction"), xytext=(0, -13), textcoords="offset points",
+    for text, x in (("Held-out payload", (len(payloads) - 1) / 2), ("Run type", len(payloads) + 1.375)):
+        a.annotate(text, (x, 0), xycoords=("data", "axes fraction"), xytext=(0, -12), textcoords="offset points",
                    ha="center", va="top", fontsize=8)
     a.tick_params(axis="x", length=0)
+    panel_label(a, "(a) Held-out damage ratio")
     handles = [Line2D([], [], **cell_style(fc, m)) for fc, m in CELLS]
-    a.legend(handles, [f"$f_c$ = {fc} Hz, $m$ = {m}" for fc, m in CELLS], ncol=2, loc="upper right", handletextpad=0.2,
-             columnspacing=0.8, borderaxespad=0.2)
-    panel_label(a, "(a)")
+    fig.legend(handles, [f"{fc} Hz, $m$ = {m}" for fc, m in CELLS], ncol=4, loc="outside upper center",
+               handletextpad=0.1, columnspacing=0.7, borderaxespad=0.1)
 
-    sizes = sorted(draws.calibration_runs.unique())
-    spacing = sizes[1] - sizes[0]
-    passing = summary[summary.calibration_runs == BUDGET_RUNS].pass_rate_30
-    b.text(BUDGET_RUNS, high - 0.02, f"$K$ = {BUDGET_RUNS}: {100 * passing.min():.0f}–{100 * passing.max():.0f} % of 30-draw sets pass",
-           ha="center", va="top", fontsize=7)
-    for level in (0.8, 1.2):
-        b.axhline(level, color=MUTED, lw=0.5, ls=(0, (1, 1.5)), zorder=1)
-    for (K, fc, m), ratio in draws.groupby(["calibration_runs", "fc", "m"]).ratio:
-        x = K + offsets[fc, m] * spacing
-        b.vlines(x, ratio.quantile(0.05), ratio.quantile(0.95), color=STATICS, lw=0.8, zorder=2)
-        b.plot(x, ratio.median(), zorder=3, **cell_style(fc, m))
-    b.set_xticks(sizes)
-    for tick, K in zip(b.get_xticklabels(), sizes):
-        if K == BUDGET_RUNS:
-            tick.set(fontweight="bold", color=INK)
-    b.set_xlim(sizes[0] - spacing / 2, sizes[-1] + spacing / 2)
+    rate = pass_rate.groupby("calibration_runs").pass_rate_30.agg(["min", "max"]) * 100
+    for K, (low, high) in rate.iterrows():
+        b.plot([K, K], [low, high], color=STATICS, lw=1.0, marker="_", ms=5, mew=1.0)
+    b.set_ylim(0, 105)
+    b.set_yticks([0, 50, 100])
+    b.set_xticks(rate.index)
+    b.set_xlim(rate.index[0] - 2.5, rate.index[-1] + 2.5)
     b.set_xlabel("Gauged calibration runs $K$")
-    panel_label(b, "(b)")
+    b.set_ylabel("Groups meeting\nthe criterion (%)")
+    b.axvline(20, color=MUTED, lw=0.6, ls=(0, (1, 1.5)), zorder=0)
+    b.text(20.6, 8, "20 runs", fontsize=7, color=MUTED, va="bottom")
+    first = rate.iloc[0]
+    b.annotate("Two draw sets", (rate.index[0] + 0.3, first.mean()), xytext=(rate.index[0] + 1.6, first.mean()),
+               fontsize=7, color=MUTED, va="center",
+               arrowprops=dict(arrowstyle="-", lw=0.5, color=MUTED, shrinkA=1, shrinkB=0))
+    panel_label(b, "(b) Calibration runs")
     save(fig, "validation")
 
 
-def extrapolation():
-    """Fig. 4 Damage growth d5 of each sequence model relative to the statics model when only the pressures of in-range
-    180 kg runs are scaled by s = 1.3, against its damage ratio on the held-out 278 kg runs (four gauges, fc 5 Hz,
-    m = 5), one point per backbone and seed. The direct models under-predict in the order of d5, and with the statics
-    head every backbone lies near the statics model.
+def head_effect():
+    """Fig. 3 What changes when only the output layer changes: for each backbone and seed, the direct output (gray)
+    and the statics head (blue) trained on the same runs, joined in (b), and the statics model fitted on those runs
+    (ink star).
+    y: damage ratio on the held-out 278 kg runs (four gauges, fc 5 Hz, m = 5). x: (a) lift-boom strain R² of the
+    models trained with 95 kg and with 180 kg held out, averaged over the two, for the same seed; (b) the damage gain
+    d5 when the pressures of 180 kg training runs are scaled by s = 1.3, which is 1 for the statics model by
+    definition."""
+    ratio, d5 = sequence_results()
+    near = ratio[ratio.fold.isin([95, 180])].groupby(["model", "seed"]).R2_lift.mean().rename("r2_near").reset_index()
+    heavy = ratio[ratio.fold == 278][["model", "seed", "all_m5"]]
+    points = heavy.merge(near, on=["model", "seed"]).merge(d5, on=["model", "seed"], how="left")
+    points.loc[points.model == "M0", "d5"] = 1.0  # d5 is relative to the statics model
 
-    Chronos-2, a frozen forecasting encoder outside the paper's five backbones (its direct output fails the in-range
-    gate), is not shown; rho is the Spearman correlation over the 15 direct points with d5 from the reselected sweep set
-    (0.86; 0.80 with the pre-registered set, which includes run 6; results/sequence/ranking.csv)."""
-    table = pd.read_csv(RESULTS / "sequence" / "table_backbones.csv")
-    points = heavy_payload_points()
-    points = points[points.model.isin(table[table.in_range_gate & (table.backbone != "Chronos-2")].model)]
-    labels = points.model.map(TABLE_ROWS)
-    points["backbone"], points["output"] = labels.str[0], labels.str[1]
-    direct = points[points.output == "direct"]
-    head = points[points.output == "head"]
-    homogeneous = points[points.output == "degree one"]
-    m0 = pd.read_csv(RESULTS / "sequence" / "ratio.csv")
-    m0 = m0[(m0.model == "M0") & (m0.fold == 278)].all_m5
-    m0_gain = pd.read_csv(RESULTS / "sequence" / "scaling.csv")
-    m0_gain = m0_gain[(m0_gain.model == "M0") & (m0_gain.s == SCALE)].damage_gain_m5.item()
-
-    fig, ax = plt.subplots(figsize=(WIDTH, 56 * MM))
-    for rows, color in ((direct, DIRECT), (head, HEAD)):
-        for backbone, r in rows.groupby("backbone"):
-            ax.plot(r.d5, r.all_m5, ls="none", marker=BACKBONE_MARKERS[backbone], ms=4.2, mfc=color, mec="white",
-                    mew=0.4, zorder=3)
-    ax.plot(homogeneous.d5, homogeneous.all_m5, ls="none", marker=BACKBONE_MARKERS["Homogeneous TCN"], ms=4.4,
-            mfc="white", mec=GRAY, mew=0.9, zorder=3)
-    ax.plot([m0_gain] * len(m0), m0, ls="none", marker="*", ms=7, mfc=STATICS, mec="white", mew=0.4, zorder=4)
-
-    shapes = [Line2D([], [], ls="none", marker=BACKBONE_MARKERS[backbone], ms=4.2, mfc="none", mec=MUTED, mew=0.8)
-              for backbone in BACKBONE_MARKERS if backbone != "Homogeneous TCN"]
-    backbones = ax.legend(shapes, [backbone for backbone in BACKBONE_MARKERS if backbone != "Homogeneous TCN"],
-                          ncol=2, loc="upper left", handletextpad=0.2, columnspacing=0.8, borderaxespad=0.2)
-    ax.add_artist(backbones)
-    paths = [Line2D([], [], ls="none", marker="o", ms=4.2, mfc=DIRECT, mec="white"),
-             Line2D([], [], ls="none", marker="o", ms=4.2, mfc=HEAD, mec="white"),
-             Line2D([], [], ls="none", marker=BACKBONE_MARKERS["Homogeneous TCN"], ms=4.4, mfc="white", mec=GRAY,
-                    mew=0.9),
-             Line2D([], [], ls="none", marker="*", ms=7, mfc=STATICS, mec="white")]
-    ax.legend(paths, ["Direct output", "Statics head", "Homogeneous TCN", "Statics model"], loc="lower right",
-              handletextpad=0.3, borderaxespad=0.2)
-    rho = spearmanr(direct.d5, direct.all_m5).statistic
-    ax.text(0.02, 0.03, f"Direct output, {len(direct)} points:\nSpearman $\\rho$ = {rho:.2f}", transform=ax.transAxes,
-            ha="left", va="bottom", fontsize=7)
-    ax.set_ylim(0.3, 1.1)
-    ax.set_xlabel(f"Damage gain at $s$ = {SCALE}, $d_5$")
-    ax.set_ylabel("278 kg damage ratio, $m$ = 5")
-    ax.grid(color=GRID, lw=0.4)
-    ax.set_axisbelow(True)
-    save(fig, "extrapolation")
-
-
-def ratio_range(lo, hi):
-    """'0.47–0.51', or one value when both ends round alike; two decimals below 10, whole numbers above, as the run-6
-    blow-ups need."""
-    low, high = (f"{lo:.2f}", f"{hi:.2f}") if hi < 10 else (f"{lo:.1f}", f"{hi:.0f}")
-    return low if low == high else f"{low}–{high}"
+    W, H = 80, 77  # mm; the axes are placed by hand so that the legend of shapes sits above both panels
+    fig = plt.figure(figsize=(W * MM, H * MM), layout="none")
+    axes = [fig.add_axes((14 / W, bottom / H, 63 / W, 20.5 / H)) for bottom in (47, 9.5)]
+    for ax, x, label in zip(axes, ("r2_near", "d5"), ("Strain $R^2$, mean of 95 kg and 180 kg held out",
+                                                       f"Damage gain $d_5$ at $s$ = {SCALE}")):
+        ax.axhspan(*RECOVERY, color=BAND, lw=0, zorder=0)
+        ax.axhline(1.0, color=MUTED, lw=0.7, zorder=0)
+        for backbone, (direct, head, marker) in BACKBONES.items():
+            if x == "d5":  # joining the pairs in (a) would only cross: the R² of both outputs barely differ
+                pair = points[points.model.isin([direct, head])].pivot(index="seed", columns="model",
+                                                                       values=[x, "all_m5"])
+                for seed in pair.index:
+                    ax.plot(pair.loc[seed, (x, [direct, head])], pair.loc[seed, ("all_m5", [direct, head])],
+                            color=LIGHT, lw=0.75, zorder=1)
+            for model, color in ((direct, DIRECT), (head, HEAD)):
+                r = points[points.model == model]
+                ax.plot(r[x], r.all_m5, ls="none", marker=marker, ms=4.2, mfc=color, mec="white", mew=0.4, zorder=3)
+        statics = points[points.model == "M0"]
+        ax.plot(statics[x], statics.all_m5, ls="none", marker="*", ms=7.5, mfc=STATICS, mec="white", mew=0.4, zorder=5)
+        ax.set_ylim(0.35, 1.27)  # room above the band for its name
+        ax.set_yticks([0.4, 0.6, 0.8, 1.0])
+        ax.set_xlabel(label)
+        ax.set_ylabel("278 kg damage ratio")
+    axes[0].set_xlim(0.89, 0.94)
+    axes[1].set_xlim(0.66, 1.03)
+    panel_label(axes[0], "(a) Strain accuracy")
+    panel_label(axes[1], "(b) Damage gain")
+    # Each group named where it lies (data coordinates of the label's anchor), and the allowance band once.
+    for ax, labels in zip(axes, OUTPUT_LABELS):
+        for text, (x, y, ha), color in zip(("Direct outputs", "Statics heads"), labels, (DIRECT, HEAD)):
+            ax.text(x, y, text, ha=ha, va="center", fontsize=7, color=color, fontweight="bold")
+        x, y, ha = labels[2]
+        star = statics.iloc[0]
+        ax.annotate("Statics model", (star.r2_near if ax is axes[0] else star.d5, star.all_m5), xytext=(x, y),
+                    ha=ha, va="center", fontsize=7, color=STATICS, fontweight="bold",
+                    arrowprops=None if ax is axes[0] else dict(arrowstyle="-", lw=0.5, color=STATICS, shrinkA=1,
+                                                               shrinkB=1.5),
+                    zorder=6)  # the leader runs over the heads' markers to the star
+    axes[0].text(0.9395, 1.21, f"Allowance band [{RECOVERY[0]}, {RECOVERY[1]}]", ha="right", va="center", fontsize=7,
+                 color=MUTED)
+    axes[1].axvline(1.0, color=MUTED, lw=0.7, zorder=0)  # d5 = 1: the output grows as much as the statics model's
+    axes[1].text(0.975, 0.52, "Lines: same model and seed", ha="right", va="center", fontsize=6.5, color=MUTED)
+    shapes = [Line2D([], [], ls="none", marker=marker, ms=4.2, mfc=MUTED, mec=MUTED, mew=0.4)
+              for _, _, marker in BACKBONES.values()]
+    fig.legend(shapes, list(BACKBONES), ncol=len(shapes), loc="upper center", bbox_to_anchor=(0.5, (H - 0.5) / H),
+               handlelength=1.0, handletextpad=0.3, columnspacing=0.75, borderaxespad=0, borderpad=0)
+    save(fig, "head_effect")
 
 
-# Form of each output path at a fixed pose, read from the architecture (sequence/models.py, sequence/networks.py), not
-# measured: the pre-norm Transformer and SSM blocks keep an affine path readout(embed(x)) beside bounded branches, the
-# LSTM reads out a bounded state, the ReLU TCN is piecewise linear, and Chronos-2 rescales each window.
-OUTPUT_FORM = {"statics": "coefficients × p + pose", "head": "coefficients × p + pose",
-               "degree one": "∝ p + pose"}
-DIRECT_FORM = {"Transformer": "linear path + branches", "LSTM": "gated state, no linear path",
-               "Mamba-2": "linear path + branches", "LTI SSM": "linear path + branches",
-               "ReLU TCN": "piecewise linear", "Chronos-2": "scale-invariant"}
+def write_table(name, rows, columns):
+    """In a table the manuscript gives two header rows, the columns and the first row form them; there "<" joins a
+    cell to the one on its left and "^" to the one above, as the HWP build merges them, so a label can head a group of
+    columns."""
+    TABLES.mkdir(parents=True, exist_ok=True)
+    pd.DataFrame(rows, columns=columns).to_csv(TABLES / f"{name}.csv", index=False)
 
 
 def table1():
-    """Table 1 Form of each output at a fixed pose (read from the architecture), the gains of the
-    pressure-scaling test (γ(1.3), the code's g, and d5(1.3)), and the damage ratio at m = 5 of the held-out 278 kg
-    payload and of run 6 (min–max over three seeds; run 6 from the models with 180 kg held out). Chronos-2's direct
-    output fails the in-range gate."""
-    rows = pd.read_csv(RESULTS / "sequence" / "table_backbones.csv").set_index("model")
-    gain = pd.read_csv(RESULTS / "sequence" / "scaling.csv")
-    gain = gain[gain.s == SCALE].groupby("model").g.agg(["min", "max"])
-    table = []
-    for model, (backbone, output) in TABLE_ROWS.items():
-        r = rows.loc[model]
-        form = DIRECT_FORM[backbone] if output == "direct" else OUTPUT_FORM[output]
-        label = {"statics": "–", "degree one": "direct", "direct": "direct", "head": "head"}[output]
-        if model == "lstm_head":
-            label = "head†"
-        r2 = (min(r["R2_lift_95"], r["R2_lift_180"]), max(r["R2_lift_95"], r["R2_lift_180"]))
-        table.append((backbone if output in ("statics", "direct", "degree one") else "", label, form,
-                      ratio_range(*r2) if r2[0] >= 0 else "< 0",
-                      ratio_range(gain.loc[model, "min"], gain.loc[model, "max"]),
-                      ratio_range(r["d5_min"], r["d5_max"]),
-                      ratio_range(r["ratio_278kg_m5_min"], r["ratio_278kg_m5_max"]),
-                      ratio_range(r["run6_m5_min"], r["run6_m5_max"])))
-    out = ROOT / "paper" / "tables"
-    out.mkdir(parents=True, exist_ok=True)
-    pd.DataFrame(table, columns=["Model", "Output", "Form at a fixed pose", "In-range R²", "Strain gain γ",
-                              "Damage gain d_{5}", "278 kg", "Run 6"]).to_csv(
-        out / "table1.csv", index=False)
+    """Table 1 Runs of each payload by type, the supply pressure of its step runs, and the median same-pose
+    lift-cylinder force relative to 180 kg (strain/force_ratio.csv). Two header rows; "<" and "^" join cells."""
+    runs = pd.read_csv(RESULTS / "damage" / "run_damage.csv").drop_duplicates("run")
+    force = pd.read_csv(RESULTS / "strain" / "force_ratio.csv").set_index("payload").ratio_p50
+    rows = []
+    for payload, group in runs.groupby("payload"):
+        step = group[group["mode"] == "step"]
+        supply = sorted(step.supply_pressure.unique())
+        rows.append((f"{payload} kg", len(step), len(group) - len(step),
+                     f"{supply[0]}" if len(supply) == 1 else f"{supply[0]}–{supply[-1]}", f"{force[payload]:.2f}"))
+    write_table("table1", [("^", "Step", "Trajectory", "^", "^")] + rows,
+                ["Payload", "Runs", "<", "Supply (bar)", "Force ratio"])
 
 
-FIGURES = {"overview": overview, "force_ratio": force_ratio, "validation": validation, "extrapolation": extrapolation,
-           "table1": table1}
+def table2():
+    """Table 2 The direct outputs against the statics model: output form at a fixed pose (read from the
+    architecture), the seed-median lift-boom strain R² with 95 kg and with 180 kg held out (the accuracy condition's
+    quantity), the strain R² and the four-gauge damage ratio at m = 5 on the held-out 278 kg runs and on its 18 step
+    runs at the training supply pressure of 90 bar, and the damage gain d5(1.3) (min-max over three seeds)."""
+    ratio, d5 = sequence_results()
+    median = pd.read_csv(RESULTS / "sequence" / "table_backbones.csv").set_index("model")
+    heavy = ratio[ratio.fold == 278]
+    rows, previous_form = [], None
+    for label, model in [("Statics model", "M0")] + [(b, direct) for b, (direct, _, _) in BACKBONES.items()]:
+        r = heavy[heavy.model == model]
+        form = "^" if OUTPUT_FORM[model] == previous_form else OUTPUT_FORM[model]  # one cell over a shared form
+        previous_form = OUTPUT_FORM[model]
+        rows.append((label, form, f"{median.loc[model, 'R2_lift_95']:.2f}",
+                     f"{median.loc[model, 'R2_lift_180']:.2f}", ratio_range(r.R2_lift), ratio_range(r.all_m5),
+                     ratio_range(r.all_m5_training_supply),
+                     "1" if model == "M0" else ratio_range(d5[d5.model == model].d5)))
+    write_table("table2", [("^", "^", "95 kg", "180 kg", "278 kg", "All runs", "90 bar", "^")] + rows,
+                ["Model", "Output form", "Strain $R^{2}$, held-out payload", "<", "<",
+                 "Damage ratio, 278 kg", "<", "$d_{5}$"])
+
+
+def table3():
+    """Table 3 The statics heads, the Transformer head whose network also reads the pressure magnitude, and the
+    statics model: the strain R² on the held-out 278 kg runs; the damage ratio with 95 kg held out, over all 180 kg
+    runs and over run 6 alone with 180 kg held out, and over all 278 kg runs and over its 90-bar step runs, in the
+    order of Table 2; and the damage gain d5(1.3) (four gauges, fc 5 Hz, m = 5, min-max over three seeds)."""
+    ratio, d5 = sequence_results()
+    rows = []
+    models = ([("Statics model", "M0")] + [(f"{b} head", head) for b, (_, head, _) in BACKBONES.items()]
+              + [("Magnitude input", CONTROL)])
+    for label, model in models:
+        r = {fold: ratio[(ratio.fold == fold) & (ratio.model == model)] for fold in (95, 180, 278)}
+        rows.append((label, ratio_range(r[278].R2_lift), ratio_range(r[95].all_m5), ratio_range(r[180].all_m5),
+                     ratio_range(r[180].run6_all_m5), ratio_range(r[278].all_m5),
+                     ratio_range(r[278].all_m5_training_supply),
+                     "1" if model == "M0" else ratio_range(d5[d5.model == model].d5)))
+    write_table("table3", [("^", "278 kg", "95 kg", "180 kg", "Run 6", "278 kg", "90 bar", "^")] + rows,
+                ["Model", "Strain $R^{2}$", "Damage ratio", "<", "<", "<", "<", "$d_{5}$"])
+
+
+FIGURES = {"overview": overview, "validation": validation, "head_effect": head_effect, "table1": table1,
+           "table2": table2, "table3": table3}
 
 if __name__ == "__main__":
     for name in sys.argv[1:] or FIGURES:
