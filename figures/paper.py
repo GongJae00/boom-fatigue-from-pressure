@@ -413,7 +413,7 @@ def write_table(name, rows, columns):
 
 def table1():
     """Table 1 Runs of each payload by type, the supply pressure of its step runs, and the median same-pose
-    lift-cylinder force relative to 180 kg (strain/force_ratio.csv). Two header rows; "<" and "^" join cells."""
+    lift-cylinder force relative to 180 kg (data/force_ratio.csv). Two header rows; "<" and "^" join cells."""
     runs = pd.read_csv(RESULTS / "statics" / "run_damage.csv").drop_duplicates("run")
     force = pd.read_csv(RESULTS / "data" / "force_ratio.csv").set_index("payload").ratio_p50
     rows = []

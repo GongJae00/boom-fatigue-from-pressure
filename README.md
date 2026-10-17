@@ -1,365 +1,168 @@
-# 유압 크레인 붐의 피로 손상 추정: 정역학적 출력 구조화를 통한 신경망의 고하중 외삽
+<div align="center">
 
-Fatigue Damage Estimation of Hydraulic Crane Booms: Neural Network Extrapolation to Heavy Payloads via a Statics-Based Output
-Structure
+<h2>유압 크레인 붐의 피로 손상 추정:<br>
+정역학적 출력 구조화를 통한 신경망의 고하중 외삽<br><br>
+Fatigue Damage Estimation of Hydraulic Crane Booms:<br>
+Neural Network Extrapolation to Heavy Payloads<br>
+via a Statics-Based Output Structure</h2>
 
-이 저장소는 하중을 입력하지 않고 실린더 챔버 압력 네 개와 붐 경사각 두 개만으로 유압 크레인 붐의 피로 손상도를 추정할 때, 보정에
-필요한 운전량과, 같은 신호로 변형률을 학습하는 시퀀스 모델이 학습하지 않은 고하중까지 외삽하는 데 필요한 출력 구조를 구한다. 데이터는 LUT University의 실험실 유압
-크레인 PATU 655에서 측정한 공개 데이터 PATU655Stress이다. 모든 값은 이 크레인 한 대에서 측정한 데이터로 구하며, 운전은 대부분 리프트
-밸브 지령을 계단 모양으로 바꾸는 계단 운전이고 선회가 없다. 위 제목의 원고는
-『드라이브·컨트롤』에 투고한다.
+조영재 (YoungJae Cho)<sup>1</sup> · 김대열 (DaeYeol Kim)<sup>2,&#42;</sup><br>
+<sup>1</sup>울산대학교 전기전자컴퓨터공학부 · <sup>2</sup>울산대학교 ICT융합학부 · <sup>&#42;</sup>교신저자
 
-압력과 경사각만으로도 손상도를 추정할 수 있다. 정적 평형에서 실린더 힘은 두 챔버의 압력에 각 수압 면적을 곱한 힘의 차이고 붐의 굽힘
-모멘트를 지지하므로, 고정 자세에서 게이지 변형률은 압력의 1차식이고, 그 계수와 자세 항은 자세의 함수이다. 이 식을 따르는 정역학
-모델을 하중 하나를 빼고 보정해 그 하중의 운전을 추정하면(이를 보류라 한다), 예측 손상도의 합을 측정 손상도의 합으로 나눈 손상비가
-보류 하중의 운전을 계단 운전과 궤적 운전으로 나누어 합하면 0.92~1.05이다. 이 정확도는 운전을 합한 누적 손상도에서 성립하며, 운전별 손상비는 중앙값이 0.86~0.94이다. 보정에 쓴 하중 범위 안에서는
-세 하중에서 고르게 추출한 운전 20회, 약 95분으로 보정하면 충분하며, 이 운전량은 추출을 새로 반복한 사후 분석으로 정한다. fc 5 Hz, m
-= 5에서 278 kg 측정 손상도의 85 %는 278 kg 계단 운전 가운데 손상도가 가장 큰 두 운전(공급 압력 100 bar)에서 생긴다. 그래도 278 kg을
-보류한 모델의 278 kg 손상비는 이 두 운전을 빼고 구해도 0.90~0.95이다(사후 분석).
+『드라이브·컨트롤』(Journal of Drive and Control) 투고 논문
 
-반면 시퀀스 모델이 변형률을 직접 출력하면 고하중으로 외삽하지 못한다. 학습에서 보류한 278 kg의 m = 5 손상비는 같은 학습 운전으로
-보정한 정역학 모델에서 0.95~0.96이지만, 다섯 모델의 직접 출력에서는 0.47~0.75이다. 95 kg과 180 kg을 각각 보류했을 때는 직접 출력과
-정역학 모델의 변형률 정확도가 비슷하므로, 이 실패는 278 kg에서 평가해야 드러난다. 학습을 30,000 단계로 늘리거나 은닉 차원을 128로
-넓혀도 과소 추정은 남는다. 직접 출력에는 고정 자세에서 변형률이 압력의 1차식이 되는 구조가 없으며, 압력만 높인 배율 시험에서 출력의
-손상도가 정역학 모델만큼 커지지 않는다. 이 부족분은 리프트 붐 m = 5 과소 추정량의 일부를 설명한다. 이 다섯 모델은 학습 계단 운전에도
-있는 공급 압력 90 bar의 278 kg 계단 운전에서도 정역학 모델보다 낮게 추정하므로(사후 분석), 과소 추정은 학습 계단 운전에 없는 공급
-압력 때문만이 아니다.
+</div>
 
-정역학 헤드는 정역학 모델의 출력 구조를 시퀀스 모델의 출력층에 넣는다. 헤드에서는 신경망이 경사각과, 네 챔버 압력 벡터를 그 크기로
-나눈 압력 구성비 p/|p|만 입력받아 압력별 계수와 자세 항을 출력하며, 변형률은 이 계수와 압력의 곱에 자세 항을 더해 구한다. 신경망
-구조와 학습 운전은 그대로 두고 직접 출력 대신 이 헤드를 쓰면 10,000 단계 학습에서 다섯 모델 모두 278 kg m = 5 손상비가 0.86~1.06으로
-허용 구간 [0.85, 1.15]에 든다. 학습을 30,000 단계로 늘리면 ReLU TCN 헤드의 한 시드가 이 구간에 못 미친다. 붐이 크게 진동하는 180 kg
-운전 하나(6번 운전, 코드와 아래의 run 6)에서는 LSTM 헤드만 손상비가 1 부근이고 나머지 헤드는 크게 과대 추정한다.
+## 연구 개요
+
+유압 크레인 붐의 피로 손상도는 변형률에서 구하지만, 현장 장비의 변형률 게이지는 자주 고장 나거나 떨어진다. 본
+연구에서는 상시 계측할 수 있는 실린더 압력과 붐 경사각으로 변형률을 추정하고, 레인플로 계수법과 Miner 법칙으로
+손상도를 구한다. 게이지를 대신하는 신경망은 피로가 집중되는 고하중까지 외삽해야 하지만, 학습 범위 밖에서 신경망의
+출력이 압력에 맞게 커진다는 보장은 없다. 이에 정역학 모델, 시퀀스 모델의 직접 출력, 정역학 헤드라는 세 출력 구조로
+보정이나 학습에 쓰지 않은 보류 하중의 누적 손상도를 추정해 비교하고, 보정에 필요한 운전량을 구한다. 평가는 추정
+손상도의 합을 측정 손상도의 합으로 나눈 손상비로 하며, S–N 선도의 기울기 m은 3과 5로 둔다.
+
+데이터는 공개 PATU655Stress의 선회 없는 운전 108회이고, 하중은 95, 148, 180, 278 kg이다. 계단 운전은 리프트 밸브
+지령을 계단형으로 바꾸고, 궤적 운전은 작동기를 연속으로 움직인다. 입력은 리프트·지브 실린더 네 챔버의 압력과 두
+붐의 경사각이다.
+
+<br>
+
+<p align="center"><img src="figures/overview.png" width="100%" alt="PATU655 크레인과 센서 위치, 정역학 모델, 직접 출력, 정역학 헤드의 세 가지 변형률 추정, 하중 하나를 보류하고 레인플로 계수법과 Miner 법칙으로 손상비를 구하는 손상도 시험"><br>
+<b>Fig. 1</b> 변형률 추정기와 고하중 손상도 시험</p>
+
+<br>
+
+1. **정역학 모델:** 고정 자세에서는 정적 평형에 따라 붐 변형률이 실린더 압력의 1차식이다. 이 모델로 보류 하중의 누적
+   손상도를 추정해 운전 종류별로 합한 손상비는 0.92–1.05이다. 보정에 쓴 하중 범위 안에서는 총 시간 중앙값이 약 95분인
+   운전 20회로 보정하면 충분하며, 이 운전량은 사후 분석 결과이다.
+2. **직접 출력:** 시퀀스 모델 다섯 개(LSTM, ReLU TCN, Transformer, LTI SSM, Mamba-2)의 직접 출력은 보류 하중이 95 kg이나
+   180 kg일 때 변형률을 정역학 모델만큼 정확히 추정하지만, 278 kg일 때는 m = 5 손상비가 0.47–0.75에 그친다. 같은 학습
+   운전으로 보정한 정역학 모델은 0.95–0.96이다. 이 과소 추정의 일부는 압력이 높아져도 출력이 정역학 모델만큼 커지지
+   않는 낮은 손상 이득 때문이다.
+3. **정역학 헤드:** Deep Lagrangian Network가 자세만 입력받는 신경망의 출력인 관성 행렬에 가속도를 곱해 더 빠른
+   운동까지 외삽하듯, 정역학 헤드는 압력 크기를 입력받지 않는 신경망이 출력한 계수에 압력을 곱하고 자세 항을
+   더한다(Fig. 1(b)). 압력 크기가 신경망을 거치지 않으므로 학습에 없던 큰 하중에서도 변형률이 압력에 따라 선형으로
+   커진다. 10,000 단계 학습에서 다섯 모델 모두 278 kg의 m = 5 손상비가 세 시드에 걸쳐 0.86–1.06으로 허용 구간
+   [0.85, 1.15]에 든다. 허용 구간은 LSTM과 Transformer 헤드의 결과를 본 뒤 나머지 세 헤드를 학습하기 전에 정한 것이다.
+4. **대조 시험:** 10,000 단계 학습에서는 계수를 출력하는 신경망이 압력 크기를 입력받지 않아야 헤드가 모든 시드에서
+   278 kg까지 외삽한다. 같은 헤드의 신경망에 네 챔버의 압력값도 입력하면 Transformer 헤드의 m = 5 손상비가 0.61–0.71에
+   그친다. 사후 분석에서 다섯 모델의 두 헤드를 다섯 시드씩 학습하면, m = 5 손상비가 허용 구간에 드는 학습은 정역학
+   헤드가 25회 모두, 압력값도 입력한 헤드가 4회이다.
+5. **한계:** 붐 진동이 큰 180 kg의 6번 운전에서는 LSTM 헤드를 제외한 네 헤드가 손상도를 2.5배 이상 과대 추정한다. 이
+   결과는 크레인 한 대의 선회 없는 실험실 운전과, m = 5 손상도의 85 %가 두 운전에 집중된 고하중 278 kg 하나에
+   기초한다.
 
 ## 계산 흐름
 
+폴더는 원고의 전개 순서를 따르며, 각 폴더의 스크립트는 결과를 `results/<폴더>/`에 CSV로 저장한다. 학습한
+시퀀스 모델은 `SEQUENCE_MODELS_DIR`에 둔다.
+
 ```mermaid
 flowchart LR
-    data["data/<br/>운전, 측정 변형률,<br/>보정 추출"]
-    strain["strain/<br/>정역학 모델, 센서 조합,<br/>같은 자세 비교"]
-    damage["damage/<br/>rainflow 계수와 Miner 법칙,<br/>손상비"]
-    calibration["calibration/<br/>보정 운전량,<br/>가벼운 하중 보정"]
-    sequence["sequence/<br/>시퀀스 모델, 정역학 헤드,<br/>배율 시험"]
-    results[("results/")]
-    figures["figures/"]
-    data --> strain --> damage --> calibration
-    damage --> sequence
-    strain --> sequence
-    strain --> results
-    damage --> results
-    calibration --> results
-    sequence --> results
-    results --> figures
+  data["data/<br>2.1절 운전과 측정 변형률"] --> damage["damage/<br>2.2–2.3절 손상도와 손상비"]
+  data --> statics["statics/<br>3장 정역학 모델"]
+  damage --> statics
+  data --> sequence["sequence/<br>4–5장 직접 출력과 정역학 헤드"]
+  damage --> sequence
+  statics --> sequence
 ```
 
-각 단계 폴더에는 그 단계의 계산과, 그 단계의 표를 `results/` 아래 같은 이름의 폴더에 저장하는 스크립트가 있다.
-
-`data/`는 운전 108회를 읽는다. 하중은 95, 148, 180, 278 kg이고 운전 수는 각각 29, 2, 44, 33회이다. 리프트 밸브 지령을 계단 모양으로
-바꾸는 계단 운전이 99회이고 궤적 운전이 9회이다. 계단 운전의 공급 압력은 대부분 80~90 bar이며, 278 kg 계단 운전 13회만 100~130
-bar이다. 148 kg 운전 2회는 보정 추출에 쓰지 않는다. 입력은 리프트 실린더와 지브 실린더의 양쪽 챔버 압력(채널 PA1, PB1, PA2, PB2),
-그리고 리프트 붐과 지브의 경사각이다. 기록기가 새 표본 없이 앞 행을 되풀이한 프레임은 읽을 때 제거하며(`read_frames`), 표본화
-주파수는 모든 운전에서 57.7 Hz로 둔다(`data/runs.py`의 `SAMPLE_RATE`). 경사각은 자이로 각속도와 어긋나는 스파이크를 제거한 뒤 차단
-주파수 2 Hz의 2차 Butterworth 영위상 저역 통과 필터로 거른다. 이 필터는 run 6에서 정역학 모델이 손상도를 과대 추정한 원인을 조사하며
-처음 적용했다. 손상 수치를 쓰지 않고 자이로 각속도만으로 구한 붐 경사각 파워의 99.9 %는 리프트 붐 1.35 Hz와 지브 1.55 Hz 아래에
-있어(`pose_bandwidth.csv`), 2 Hz 필터는 이 대역을 통과시킨다.
-
-변형률은 리프트 붐의 게이지 1, 4, 5와 지브의 게이지 2를 쓰며, 채널 이름은 리프트 붐 게이지가 `Strain1LTL`,
-`Strain4LTRClose`, `Strain5LTRFar`, 지브 게이지가 `Strain2TTop`이다. 데이터 논문 본문은 게이지 5를 지브 게이지로 적지만,
-채널 이름과 데이터 논문 그림 3의 배치는 게이지 2를 지브에 둔다. 짧은 전기 스파이크만 제거한 측정 변형률(코드의 `R_min`)을
-참값으로 삼고, 잡음 수준인 게이지 3은 여러 게이지에 동시에 나타나는 스파이크를 찾는 데만 쓴다. run 6은 가장 큰 리프트
-밸브 계단 명령으로 붐이 크게 진동하는 180 kg 운전이다(코드의 `RUN6`).
-
-`strain/`은 정역학 모델(코드의 `M0`)을 만든다. 정역학 모델은 게이지마다 변형률을 두 경사각과 그 차의 cos, sin 기저, 그리고 각 압력에
-이 기저를 곱한 항에 릿지 회귀한다(`strain/inputs.py`, `strain/map.py`). 리프트 실린더 힘은 피스톤 측 압력과 면적의 곱에서 로드 측
-압력과 면적의 곱을 뺀 값이다. `strain/physics.py`는 정역학 관계를 모델 없이 데이터에서 확인한다. 같은 자세는 리프트 경사각을 5°
-간격으로, 리프트 붐에 대한 지브 각을 10° 간격으로 나눈 자세 구간이다. 두 붐의 자이로 각속도가 앞뒤 1 s 동안 1 °/s 미만인 준정적
-표본을 자세 구간과 하중으로 묶고, 278 kg보다 가벼운 하중(95, 180 kg과, 구간에 따라 148 kg)의 구간 중앙값으로 하중과 실린더 힘, 힘과
-변형률 사이의 직선을 맞춰 278 kg을 예측한다(`statics_lines.csv`). 같은 스크립트는 붐 1차 모드 주파수(`boom_mode.csv`)와, 자이로
-각속도로 구한 붐 경사각 파워의 95, 99, 99.9 %가 들어가는 주파수(`pose_bandwidth.csv`), run 6에서 붐이 진동하는 주파수와 그
-주파수에서 2 Hz 경사각 필터가 통과시키는 진폭의 비율(`run6_vibration.csv`)도 구한다. `strain/force_ratio.py`는 같은 자세에서 278
-kg과 180 kg의 실린더 힘 비, 같은 자세의 학습 최댓값을 넘는 278 kg 표본의 비율, 학습 데이터의 어느 사이클보다 큰 사이클의 손상도
-비중을 구하고, 압력 구성비가 학습 데이터의 범위에 드는지 확인한다. 압력 구성비는 네 챔버 압력 벡터를 그 크기로 나눈 p/|p|이며,
-코드에서는 `pressure_direction`이라 부른다. `strain/sensors.py`는 경사각을 뺀 입력 조합을 평가한다.
-
-`damage/`는 손상도와 손상비를 계산한다. 손상도는 변형률을 차단 주파수 fc의 4차 Butterworth 영위상 저역 통과 필터로 거르고 응력으로
-바꾼 뒤, 레인플로 계수법(rainflow counting)으로 얻은 사이클에 S-N 기울기 m을 적용해 Miner 법칙으로 합한 값이다. 반 사이클은 0.5로
-세고, 범위가 5 µε 미만인 사이클은 걸러 낸다. fc는 2 Hz와 5 Hz, m은 3과 5를 쓴다. 붐의 1차 모드 주파수가 1.88~3.73 Hz이므로 5 Hz
-차단은 붐 진동을 손상도에 대부분 반영하고, 2 Hz 차단은 일부만 반영한다. S-N 상수를 쓰지 않으므로 손상비만 보고한다. 손상비는 예측
-손상도의 합을 측정 손상도의 합으로 나눈 값이며, 합은 네 게이지와 해당 운전 전체에 대해 구한다. 전체 운전에서 측정 손상도의 97 %
-이상이 리프트 붐 게이지에서 생기므로, 지브 게이지 추정이 크게 빗나가지 않으면 이 손상비는 사실상 리프트 붐의 손상비이다.
-`damage/ratio.py`는 운전별 측정 손상도와 하중 보류 예측 손상도를 `run_damage.csv`에, 손상도가 가장 큰 두 운전을 제외한 손상비를
-`ratio_without_largest_runs.csv`에 저장한다. 게이지별 손상비와 전체 운전에 대한 측정 손상도 비중은 `ratio_gauge.csv`에, 운전별
-손상비의 중앙값과 [0.8, 1.2]에 드는 운전의 비율은 `ratio_per_run.csv`에 저장한다. 278 kg에서 손상도가 가장 큰 두 운전과 공급 압력
-100~130 bar인 계단 운전, 180 kg에서 run 6이 그 하중의 측정 손상도에서 차지하는 비중은 `damage_share.csv`에 저장한다.
-
-`calibration/`은 보정에 필요한 운전 수를 정한다. 추출은 95, 180, 278 kg에서 거의 같은 수만큼 고른 운전 K회이며, 한 추출로 정역학
-모델을 보정하고 나머지 운전으로 손상비를 구한다(`calibration/budget.py`). 운전 수마다 미리 정한 추출 30개의 손상비 중앙값이 [0.9,
-1.1]에 있고 그 90 % 이상이 [0.8, 1.2]에 있는 조건을 네 (fc, m) 조합 모두에서 만족하면 기준을 만족한 것으로 본다(코드의 `converged`).
-이 기준은 보정 운전량 곡선을 계산하기 전에 정한 것이다. `calibration/fresh_draws.py`는 두 시드로 추출 150개씩을 새로 만들고, 그
-가운데 30개를 무작위로 고르는 시행을 2만 번 반복해 기준을 만족하는 비율을 구한다(추출별 손상비는 `fresh_draws.csv`, 시드와 운전 수별
-요약은 `fresh_draws_summary.csv`). `calibration/light_to_heavy.py`는 95 kg 운전 10회로 보정한 추출 30개를 180 kg과 278 kg에서
-평가한다.
-
-`sequence/`는 시퀀스 모델을 학습하고 외삽을 시험한다. 각 모델은 압력 네 개와 경사각 두 개의 시계열로 네 게이지의 변형률을 예측하며,
-95, 180, 278 kg 가운데 하중 하나를 학습에서 보류하고 시드 20~22로 세 번 학습한다(`sequence/train.py`). 학습은 AdamW(학습률 1e-3,
-가중치 감쇠 1e-2)로 윈도우 64개씩 10,000 단계 진행하며, 500 단계마다 검증 운전 8회의 MSE를 구해 가장 작은 체크포인트를 쓴다.
-신경망은 LSTM, ReLU 시간 합성곱 신경망(TCN), Transformer, 선형 시불변 상태공간 모델(LTI SSM), Mamba-2의 다섯 가지이며(이 구성으로 외삽
-실패가 특정 구조에만 있는지 직접 출력에 공통인지를 가린다), 은닉 차원은 64이다(코드 이름 `lstm`,
-`relu_tcn`, `transformer`, `lti_ssm`, `mamba2`, `sequence/networks.py`). 고정 자세의 출력 형태는 세 가지이다. LSTM의 출력은 범위가
-제한된 은닉 상태의 선형 결합이고, ReLU TCN의 출력은 구간별 선형이다. Transformer, LTI SSM, Mamba-2는 입력에서 출력으로 바로 이어지는
-선형 경로와 나란히 정규화 층을 거치는 분기를 두며, Transformer의 정규화 층은 LayerNorm이다. LTI SSM은 Mamba-2에서 선택 메커니즘만 뺀
-것이다. 표와 그림의 모델도 이 출력 형태 순서로 놓는다. 변형률 정확도 R²는 운전마다 구한 값의 중앙값을 리프트 붐 게이지 1, 4, 5에
-대해 평균한 값이다. 정확도 조건은 95 kg과 180 kg을 각각 보류한 두 학습 모두에서 R²의 시드 중앙값이 같은 학습 운전으로 보정한 정역학
-모델의 값보다 0.02 넘게 낮지 않은 것이다(코드의 `in_range_gate`). 이 조건을 통과하지 못한 모델은 해석하지 않는다. 278 kg 손상비는 278 kg 운전 전체와, 학습
-계단 운전에도 있는 공급 압력 90 bar의 278 kg 계단 운전 18회에서 따로 구한다(`sequence/ratio.py`).
-
-직접 출력에서는 신경망이 변형률을 바로 출력한다. 정역학 헤드에서는 신경망이 경사각과 압력 구성비만 입력받아 압력별 계수와 자세 항을
-출력하고, 변형률은 계수와 압력의 곱에 자세 항을 더해 구한다(`sequence/models.py`). 따라서 고정 자세와 같은 압력 구성비에서 헤드의
-출력은 압력 크기의 1차식이다. LSTM 헤드를 뺀 네 헤드는 계수를 신경망 출력 o에 대해 a + b tanh(o)로 제한하며, a와 b는 압력과
-게이지마다 학습한다. 논문의 대조 모델은 신경망이 네 챔버의 압력값 |p_i|도 입력받는 Transformer 헤드이다. 논문에 싣지 않은 추가
-대조는 같은 입력의 LSTM 헤드, 계수를 tanh로 제한하지 않은 Transformer 헤드, 윈도우마다 입력 크기를 정규화하는 RevIN(reversible
-instance normalization) 방식, 고정 자세에서 출력의 압력 항이 압력에 1차 동차가 되도록 만든 Homogeneous TCN, 사전학습 Chronos-2
-인코더를 쓰는 직접 출력과 헤드이다. Chronos-2의 직접 출력과 RevIN 방식은 정확도 조건을 통과하지 못해 해석하지 않는다. 허용 구간
-[0.85, 1.15](코드의 `ALLOWANCE_BAND`)는 Mamba-2, LTI SSM, ReLU TCN 헤드를 학습하기 전에 정했지만, LSTM과 Transformer 헤드의 이전 결과를
-본 뒤였다(`sequence/table.py`). `sequence/head_coefficients.py`는 run 6에서 헤드가 출력하는 계수, 계수와 자세 항을 다른 180 kg 운전의
-범위로 자른 뒤의 손상비(사후 진단), run 6을 뺀 180 kg 손상비를 기록한다.
-
-`sequence/sensitivity.py`는 학습 단계 수와 은닉 차원의 영향을 본다. 설정은 학습을 30,000 단계로 늘린 것과 은닉 차원을 128로 넓힌 것
-두 가지이다. 다섯 모델의 직접 출력에는 두 설정을 하중 보류 학습 세 가지에 모두 적용하고, 정역학 헤드에는 30,000 단계 설정만 278 kg
-보류 학습에 적용한다. 30,000 단계 학습의 처음 10,000 단계는 10,000 단계 기본 학습과 같다. 직접 출력의 각 설정은 정확도 조건을 통과할
-때만 해석하며, 모든 시드의 m = 5 손상비가 0.85 미만이면 과소 추정(`under-predicts`), 모든 시드의 m = 3, 5 손상비가 허용 구간에 들면
-회복(`recovers`), 그 밖은 부분 회복(`partial`)으로 판정한다. 이 기준은 두 설정의 학습 전에 정했다. 은닉 차원 128로 30,000 단계
-학습하는 설정은 사후 분석이며, 278 kg 보류 학습에만 적용해 정확도 조건을 확인할 수 없으므로 정역학 헤드처럼 같은 판정만 쓴다.
-`score` 단계는 각 설정의 278 kg m = 5 손상비가 같은 시드의 기본 학습보다 오른 직접 출력의 수와 평균 변화를 `sensitivity_shift.csv`에
-저장한다.
-
-`sequence/seed_check.py`는 사후 분석으로 278 kg 보류 학습에서 다섯 모델의 정역학 헤드와, 신경망이 네 챔버의 압력값도 입력받는
-헤드를 시드 20~24로 학습하고 같은 방식으로 채점한다. 압력값도 입력받는 헤드는 같은 모델의 정역학 헤드와 계수 제한이 같아서, LSTM
-쌍만 계수를 제한하지 않는다. 시드 20~22의 정역학 헤드와 Transformer, LSTM의 압력값 대조는 보고한 모델이고, ReLU TCN, LTI SSM,
-Mamba-2의 압력값 대조와 시드 23, 24를 이 스크립트에서 더한다. 시드를 더한 것은 LSTM 대조의 판정이 학습마다 달랐기 때문이다.
-
-배율 시험(`sequence/scaling.py`)에서는 학습에 쓴 180 kg 운전 12회의 압력만 s배로 높이고 경사각은 그대로 둔다. s = 1.3은 같은
-자세에서 278 kg 힘과 180 kg 힘의 비 1.24보다 조금 크다. 손상 이득 d5(s)는 모델의 리프트 붐 m = 5 손상 증가비를 정역학 모델의
-증가비로 나눈 값이어서 정역학 모델에서는 정의상 1이고, 변형률 이득 γ(코드의 `g`)는 모델의 변형률 증가분을 정역학 모델의 압력 항
-증가분에 최소제곱으로 사영한 계수이다. 과소 추정량은 278 kg 리프트 붐 m = 5에서 직접 출력 손상비의 시드 중앙값이 정역학 모델
-손상비의 시드 중앙값에 못 미치는 비율이며, 1 − d5(1.3)이 그 가운데 차지하는 비율을 구한다(`scaling_deficit.csv`). 처음 고른 12회인 사전 지정
-집합에서는 run 6 하나가 손상도의 절반을 차지하므로, run 6을 제외하고 다시 고른 재선택 집합의 값을 사후 분석으로 보고한다. 기본
-실행은 재선택 집합을, `--with-run6` 실행은 사전 지정 집합을 쓴다. 논문에 싣지 않은 추가 분석으로, d5(1.3)과 278 kg 손상비의 순위
-상관은 직접 출력 15개(다섯 모델, 세 시드)와 모델별 중앙값 다섯 점으로 구한다(`sequence/table.py`). 순위 상관의 문턱 0.7도
-LSTM과 Transformer의 이전 결과를 본 뒤, 나머지 세 모델을 학습하기 전에 정했다.
-
-`figures/paper.py`는 `results/`의 표를 읽어 그림 세 개와 표 세 개를 `paper/figs/`와 `paper/tables/`에 저장한다. 데이터 모듈을
-불러오므로 이 스크립트도 `PATU655_DIR`이 필요하다.
-
-## 결과
-
-경로는 `results/` 기준이다. 범위는 행에 적은 모델과 조건 안에서 시드, 추출, 보류한 하중에 걸친 최솟값과 최댓값이다. 시퀀스 모델의
-손상비는 fc 5 Hz에서 구한다. 사후 분석인 값은 따로 표시하며, 재선택 집합의 값도 사후 분석이다.
-
-### 278 kg 외삽의 성격
-
-278 kg에서 외삽하는 것은 압력 값의 범위보다 같은 자세의 힘 수준과 큰 응력 사이클이다. 278 kg에서도 리프트 붐 게이지의 정역학
-관계는 선형으로 유지되고, 개별 표본의 압력과 힘은 대부분 같은 자세의 학습 최댓값 안에 있다. 그러나 같은 자세의 실린더 힘
-중앙값은 180 kg의 1.24배이고, 278 kg의 m = 5 손상도는 절반 이상이 학습 데이터의 어느 사이클보다 큰 사이클에서 생긴다. 따라서 278
-kg을 추정하는 모델은 학습 범위 안의 압력 값으로 학습 때보다 큰 힘 수준과 사이클을 재현해야 하며, 뒤의 시퀀스 모델 결과는 이
-요구를 만족하는지에서 갈린다.
-
-| 결과 | 값 | 파일 |
+| 원고 | 코드 | 결과 파일의 이름 |
 |---|---|---|
-| 준정적 표본의 278 kg보다 가벼운 하중의 구간 중앙값으로 맞춘 직선이 예측한 278 kg 실린더 힘의 상대 오차, 자세 구간 41개의 중앙값 | +0.8 % | `strain/statics_lines.csv` |
-| 같은 방식으로 예측한 게이지 1, 4, 5 변형률의 상대 오차 | −1.9, −1.5, −0.7 % | `strain/statics_lines.csv` |
-| 같은 자세에서 278 kg 리프트 실린더 힘을 180 kg 실린더 힘으로 나눈 값의 중앙값 | 1.24 | `strain/force_ratio.csv` |
-| 같은 자세의 학습 데이터 최댓값을 넘는 278 kg 표본, 실린더 힘과 압력 네 개 가운데 최대 | 7.3 % | `strain/same_pose_envelope.csv` |
-| 학습 데이터의 어느 사이클보다 큰 사이클이 278 kg의 m = 5 손상도에서 차지하는 비중, 네 게이지 | 51~63 % | `strain/cycles_beyond_training.csv` |
+| 보류 하중, 6번 운전 | `data/study.py` | `fold`, `run6_*` |
+| 측정 변형률 | `data/reference.py` | |
+| 손상도와 손상비(식 (1)) | `damage/miner.py`, `damage/ratio.py` | `D_pred`(추정 손상도) |
+| 정역학 모델(식 (2)) | `statics/model.py` | `M0` |
+| 보정 운전량의 판정 기준 | `statics/calibration.py` | |
+| 시퀀스 모델의 신경망 | `sequence/networks.py` | |
+| 직접 출력, 정역학 헤드(식 (3)) | `sequence/models.py`의 `Direct`, `StaticsHead` | `*_bounded_head`, `lstm_head` |
+| 네 챔버의 압력값도 입력한 헤드 | `sequence/models.py`의 `MagnitudeHead` | `*_magnitude_head` |
+| 허용 구간 | `sequence/score.py` | |
+| 손상 이득 d<sub>5</sub> | `sequence/scaling.py` | `damage_gain_m5` |
 
-### 정역학 모델
+`data/runs.py`는 경사각의 스파이크를 제거한 뒤 차단 주파수 2 Hz의 2차 Butterworth 영위상 저역 통과 필터로 거른다. 이
+필터는 6번 운전에서 정역학 모델의 과대 추정 원인을 조사하며 정한 것이다. LSTM 헤드를 뺀 네 헤드는 계수를 tanh로
+제한하며, 결과 파일에서는 `*_bounded_head`로 적는다. 결과 파일의 열 값은 다음과 같다.
 
-정역학 모델은 보류한 하중의 누적 손상도를 운전 종류별로 합하면 정확히 추정한다. 이 정확도는 리프트 붐 게이지 사이의 오차 상쇄나 손상도가 가장 큰 두
-운전에 의존하지 않는다. 리프트 붐 게이지별 손상비는 0.91~1.07이고, 두 운전을 제외해도 계단 운전과 278 kg 운전의 손상비는 각각
-0.88~0.93, 0.90~0.95로 [0.8, 1.2] 안에 든다. 이 두 확인은 사후 분석이다. 운전별 손상비는 중앙값이 0.86~0.94이고 [0.8, 1.2]에 드는
-운전이 44~81 %이므로, 이 정확도는 운전 전체의 합에 해당한다. 하중별 손상비는 운전이 두 번뿐인 148 kg과 run 6이 있는 180 kg에서 1에서
-더 벗어난다. 경사각 없이 압력만 쓰면 리프트 붐 손상도를 과대 추정하므로, 계수가 자세에 따라 달라지는 정역학 형태가 필요하다.
+- `in_range_gate`: 보류 하중 95 kg과 180 kg에서 리프트 붐 R²의 시드 중앙값이 정역학 모델보다 0.02 넘게 낮지 않다는
+  조건이다.
+- `all_m5_training_supply`: 278 kg 계단 운전 가운데 공급 압력이 학습 계단 운전에도 쓴 90 bar인 18회의 m = 5
+  손상비이며, Table 2와 Table 3의 90 bar 열이다.
+- `others_ratio_stored`: 6번 운전을 뺀 180 kg 손상비이다.
 
-미리 정한 추출은 운전 10회에서 기준을 여유 없이 만족하며(30개 가운데 27개가 [0.8, 1.2] 안), 추출을 새로 반복하면 20회에서 안정적으로
-만족한다. 논문에 싣지 않은 추가 분석으로, 95 kg만으로 보정해도 278 kg의 손상비 중앙값은 [0.9, 1.1] 안에 든다. 278 kg 리프트 실린더 힘의 중앙값은 95 kg의 1.73배이고
-278 kg 표본의 43 %가 95 kg 힘의 99.5 백분위수보다 크므로, 95 kg만으로 보정한 모델은 보정 범위보다 훨씬 큰 힘으로 외삽한다. 그러나
-같은 추출은 180 kg 손상도를 과대 추정해 m = 5 손상비 중앙값이 1.12~1.18이다. 추출 간 산포도 커서 m = 5에서 [0.8, 1.2]에 드는 추출의
-비율이 278 kg에서 80~87 %, 180 kg에서 47~70 %로 기준인 90 %에 못 미친다.
+## 그림과 표
 
-| 결과 | 값 | 파일 |
+`figures.paper` 열은 `python -m figures.paper`에 넘기는 이름이자 `paper/figs/`, `paper/tables/`의 출력 파일
+이름이다. 인자 없이 실행하면 모두 만든다. 결과 파일 경로는 `results/` 기준이다.
+
+| 원고 | `figures.paper` | 읽는 결과 |
 |---|---|---|
-| 하중 보류 손상비, 계단·궤적 운전 각각, 두 fc와 두 m에 걸쳐 | 0.92~1.05 | `damage/ratio.csv` |
-| 계단 운전 측정 손상도 가운데 손상도가 가장 큰 두 운전(278 kg, 공급 압력 100 bar)의 비중, fc 5 Hz, m = 5 | 67 % | `damage/ratio_without_largest_runs.csv` |
-| 하중 보류 손상비, 리프트 붐 게이지별, 계단·궤적 운전과 두 fc, 두 m에 걸쳐(사후 분석) | 0.91~1.07 | `damage/ratio_gauge.csv` |
-| 운전별 손상비의 중앙값 / [0.8, 1.2]에 드는 운전의 비율, 두 fc와 두 m에 걸쳐 | 0.86~0.94 / 44~81 % | `damage/ratio_per_run.csv` |
-| 그 두 운전을 제외한 계단 운전 / 278 kg 운전의 손상비(사후 분석) | 0.88~0.93 / 0.90~0.95 | `damage/ratio_without_largest_runs.csv` |
-| 하중별 손상비 | 0.84~1.33 | `damage/ratio_payload.csv` |
-| 278 kg 보류 보정의 278 kg 손상비 | 0.93~1.00 | `damage/ratio_payload.csv` |
-| 경사각 없이 압력만 쓴 모델의 리프트 붐 손상비, 20회 추출 30개의 중앙값, m = 3 / m = 5 | 1.22~1.24 / 1.52~1.54 | `strain/sensors.csv` |
-| 미리 정한 추출 30개가 기준을 만족하는 가장 작은 운전 수와 그 운전 시간, 30개 가운데 27개가 [0.8, 1.2] 안 | 10회, 44분 | `calibration/budget.csv`, `calibration/budget_draws.csv.gz` |
-| 새로 만든 추출에서 30개를 고르는 시행이 기준을 만족하는 비율, 운전 10 / 15 / 20회(사후 분석) | 27~34 / 77~85 / 95~99 % | `calibration/fresh_draws_summary.csv` |
-| 새로 만든 20회 추출의 총 운전 시간 중앙값, 두 시드 | 94.0~95.5분 | `calibration/fresh_draws_summary.csv` |
-| 95 kg 운전 10회로 보정한 추출의 278 kg 손상비 중앙값 | 0.92~0.99 | `calibration/light_to_heavy.csv` |
-| 같은 추출의 180 kg 손상비 중앙값, m = 5 | 1.12~1.18 | `calibration/light_to_heavy.csv` |
-| 같은 추출 가운데 m = 5에서 [0.8, 1.2]에 드는 비율, 278 kg / 180 kg | 80~87 / 47~70 % | `calibration/light_to_heavy.csv` |
-| 자세를 맞추지 않은 실린더 힘 중앙값의 비, 278 kg / 95 kg | 1.73 | `calibration/light_to_heavy_coverage.csv` |
-| 95 kg 힘의 99.5 백분위수 / 최댓값을 넘는 278 kg 표본 | 43 / 0.13 % | `calibration/light_to_heavy_coverage.csv` |
-| 자이로 각속도로 구한 붐 경사각 파워의 99.9 %가 들어가는 주파수, 리프트 붐 / 지브 | 1.35 / 1.55 Hz | `strain/pose_bandwidth.csv` |
+| Fig. 1 | `overview` | 없음 |
+| Fig. 2 | `validation` | `statics/ratio.csv`, `statics/ratio_payload.csv`, `statics/fresh_draws_summary.csv` |
+| Fig. 3 | `head_effect` | `sequence/ratio.csv`, `sequence/scaling.csv` |
+| Table 1 | `table1` | `statics/run_damage.csv`, `data/force_ratio.csv` |
+| Table 2 | `table2` | `sequence/table_backbones.csv`, `sequence/ratio.csv`, `sequence/scaling.csv` |
+| Table 3 | `table3` | `sequence/ratio.csv`, `sequence/scaling.csv` |
 
-### 직접 출력의 과소 추정과 그 원인
-
-직접 출력은 278 kg 손상도를 과소 추정하며, 배율 시험의 낮은 손상 이득이 그 일부를 설명한다.
-95 kg과 180 kg을 보류한 학습에서는 직접 출력의 변형률이 정역학 모델만큼 정확하므로, 이 과소 추정은 앞 절의 힘 수준 외삽에서만
-드러난다. 과소 추정은 학습을 세 배로 늘리거나 은닉 차원을 두 배로 넓혀도 남는다. 30,000 단계 설정과 은닉 차원 128 설정에서 다섯
-모델은 모두 정확도 조건을 통과하며, 모든 시드의 278 kg 운전 전체 m = 5 손상비가 0.46~0.77이어서 과소 추정으로 판정된다. 학습 단계
-수를 늘리면 손상비가 직접 출력 15개 가운데 9개에서 오르고 평균 0.02 올라 거의 변하지 않지만, 은닉 차원을 넓히면 14개에서 오르고 평균
-0.05 오른다. 그래도 손상비는 허용 구간에 이르지 않으며, 은닉 차원 128로 30,000 단계 학습한 사후 분석에서도 0.48~0.74이다. 따라서
-과소 추정의 크기는 신경망 크기에 따라 일부 달라지지만, 시험한 어느 설정도 이를 없애지 못한다.
-
-직접 출력은 학습 계단 운전에도 있는 공급 압력에서도 정역학 모델보다 낮게 추정한다. 278 kg m = 5 측정 손상도의 91 %는 공급 압력이
-학습 계단 운전에 없는 100~130 bar인 계단 운전 13회에서 생기므로, 과소 추정이 이 공급 압력 때문인지 가릴 필요가 있다. 나머지 계단
-운전 18회의 공급 압력은 90 bar이며, 은닉 차원 64로 10,000 단계 학습한 다섯 모델의 직접 출력은 이 18회에서도 손상비가 정역학
-모델보다 낮다(사후 분석). 이 90 bar 운전에서도 같은 자세의 실린더 힘 중앙값은 180 kg의 1.20배로, 100~130 bar 운전의 1.26배처럼
-학습 하중의 힘을 넘는다. 학습 단계 수와 은닉 차원을 바꾼 세 설정의 직접 출력 45개 가운데 이 운전에서 같은 시드의 정역학 모델과
-손상비 차이가 0.02 이내인 것은 은닉 차원 128로 10,000 단계 학습한 Mamba-2의 두 시드뿐이며, 이 비교도 사후 분석이다. 이 Mamba-2도
-30,000 단계로 학습하면 세 시드 모두 0.83~0.92로 정역학 모델보다 낮다.
-
-압력만 높인 배율 시험에서도 직접 출력의 손상도는 정역학 모델만큼 커지지 않는다. 1 − d5(1.3)은 리프트 붐 m = 5 과소 추정량의
-60~77 %(재선택 집합, 사후 분석), 사전 지정 집합에서 34~71 %이므로, 낮은 증가율이 과소 추정량의 일부를 설명한다.
-Transformer에서는 분기 출력이 선형 경로와 반대 부호로 변해 증가를 상쇄하며, 이 상쇄는 LayerNorm을 제거해도 남으므로 정규화만의
-효과가 아니다.
-
-논문에 싣지 않은 추가 분석으로, 배율 시험은 직접 출력 사이의 순위도 일부 예측한다. d5(1.3)에서 직접 출력은 ReLU TCN과 Transformer(약
-0.79), 그리고 LSTM, LTI SSM, Mamba-2(약 0.70)의 두 집단으로 나뉘고, 이 순위는 278 kg 운전 전체의 m = 5 손상비 순위와 일치한다.
-그러나 m = 3이나 90 bar 운전의 손상비와는 순위 상관이 없으므로, 이 순위 예측은 손상도가 가장 큰 두 운전이 대부분을 차지하는 m = 5
-손상도에 한정된다.
-
-| 결과 | 값 | 파일 |
-|---|---|---|
-| 278 kg 손상비, 다섯 모델의 직접 출력, m = 3 / m = 5 | 0.68~0.82 / 0.47~0.75 | `sequence/table_backbones.csv` |
-| 같은 손상비(m = 5), 30,000 단계 학습 / 은닉 차원 128인 직접 출력 | 0.46~0.77 / 0.52~0.77 | `sequence/sensitivity_table.csv` |
-| 같은 시드의 기본 학습보다 손상비(m = 5)가 오른 직접 출력의 수와 평균 변화, 30,000 단계 학습 / 은닉 차원 128 | 15개 중 9개, +0.02 / 15개 중 14개, +0.05 | `sequence/sensitivity_shift.csv` |
-| 같은 손상비(m = 5), 은닉 차원 128로 30,000 단계 학습한 직접 출력(사후 분석) | 0.48~0.74 | `sequence/sensitivity_table.csv` |
-| 같은 학습 운전으로 보정한 정역학 모델의 278 kg 손상비(m = 5) | 0.95~0.96 | `sequence/table_backbones.csv` |
-| 278 kg 측정 손상도 가운데 손상도가 가장 큰 두 운전 / 공급 압력 100~130 bar인 계단 운전 13회의 비중, fc 5 Hz, m = 5 | 85 / 91 % | `damage/damage_share.csv` |
-| 같은 두 운전의 비중, fc 5 Hz, m = 3 | 53 % | `damage/damage_share.csv` |
-| 95 kg 또는 180 kg을 보류한 학습의 리프트 붐 변형률 R² 시드 중앙값, 직접 출력 / 정역학 모델 | 0.90~0.93 / 0.89~0.92 | `sequence/table_backbones.csv` |
-| 같은 R², 30,000 단계 학습 또는 은닉 차원 128인 직접 출력 | 0.89~0.93 | `sequence/sensitivity_table.csv` |
-| 공급 압력 90 bar인 278 kg 계단 운전 18회의 손상비(m = 5), 직접 출력 / 정역학 모델(사후 분석) | 0.72~0.90 / 0.96~1.00 | `sequence/ratio.csv` |
-| 같은 손상비, 30,000 단계 학습 / 은닉 차원 128 / 둘 다 바꾼 직접 출력(사후 분석, 추가 분석) | 0.75~0.92 / 0.75~1.01 / 0.64~0.92 | `sequence/sensitivity.csv` |
-| 같은 자세 힘 비의 중앙값, 공급 압력 90 bar / 100~130 bar인 278 kg 운전 | 1.20 / 1.26 | `strain/force_ratio_supply.csv` |
-| 손상 이득 d5(1.3), 다섯 모델의 직접 출력(재선택 집합) | 0.69~0.83 | `sequence/table_backbones.csv` |
-| Transformer의 변형률 이득 γ(1.3), 선형 경로 / 분기(재선택 집합) | 0.77~0.83 / −0.36~−0.29 | `sequence/scaling.csv` |
-| LayerNorm을 제거한 Transformer(추가 대조)의 분기 이득(재선택 집합) | −0.33~−0.22 | `sequence/scaling.csv` |
-| 1 − d5(1.3)이 리프트 붐 m = 5 과소 추정량에서 차지하는 비율, 사전 지정 집합 / 재선택 집합 | 34~71 / 60~77 % | `sequence/scaling_deficit.csv` |
-| d5(1.3)과 278 kg m = 5 손상비의 순위 상관(추가 분석), 직접 출력 15개, 사전 지정 집합 / 재선택 집합 | 0.80 / 0.86 | `sequence/ranking.csv` |
-| 같은 상관, 재선택 집합의 모델별 중앙값 다섯 점(사후 분석) | 0.70 | `sequence/ranking.csv` |
-| 같은 상관을 m = 3 / 90 bar 계단 운전의 m = 5 손상비로 구한 값, 직접 출력 15개(사후 분석) | 0.39 / −0.06 | `sequence/ranking.csv` |
-
-### 정역학 헤드
-
-10,000 단계로 학습한 정역학 헤드의 278 kg 손상비는 다섯 모델의 모든 시드에서 허용 구간 안에 든다. 헤드의 손상 이득 d5(1.3)도
-0.92~1.00으로 1에 가깝다. 이는 헤드의 신경망이 입력받는 압력 구성비가 278 kg에서도 학습 데이터의 범위 안에 있고, 큰 압력은 신경망을
-거치지 않고 계수와 곱해지기 때문이다. 학습을 30,000 단계로 늘리면 헤드의 m = 5 손상비가 10,000 단계의 같은 시드보다 평균 0.05
-낮아진다. 네 헤드는 여전히 회복으로 판정되지만 ReLU TCN 헤드는 한 시드가 0.844로 구간에 못 미쳐 부분 회복이다. 따라서 회복 여부는
-학습 단계 수에 따라 달라진다. 이때에도 헤드의 손상비 0.84~0.98은 같은 설정의 직접 출력 0.46~0.77보다 높다.
-
-Transformer 헤드의 신경망이 네 챔버의 압력값 |p_i|도 입력받으면 278 kg 손상비가 0.61~0.71로 허용 구간에 들지 않고, 손상 이득도
-0.77~0.79로 1보다 작다. 사후 분석으로 다섯 모델을 시드 다섯 개씩 학습하면 278 kg m = 5 손상비가 허용 구간에 드는 것은 정역학
-헤드에서 25회 모두이고, 압력값도 입력받는 헤드에서는 25회 가운데 4회이다. 논문에 싣지 않은 추가 대조 가운데, 고정 자세에서 출력의 압력 항이 압력에 1차 동차인 Homogeneous TCN은 손상
-이득이 정역학 모델과 같지만 한 시드에서 허용 구간에 못 미치므로, 1차 동차 구조만으로는 외삽이 보장되지 않는다. 반면 Chronos-2 헤드는
-허용 구간 안에 든다.
-
-붐이 크게 진동하는 run 6에서는 LSTM 헤드만 손상비가 1 부근이고, 나머지 네 헤드는 손상도를 크게 과대 추정한다. LTI SSM과 Mamba-2는
-직접 출력의 run 6 손상비가 0.79~1.14이므로 두 모델의 과대 추정은 헤드에서 생기며, ReLU TCN과 Transformer는 직접 출력도 run 6을 과대
-추정한다. run 6은 180 kg 측정 손상도의 21 %를 차지하므로 네 헤드는 180 kg 전체의 손상도도 과대 추정하며, run 6을 빼면 손상비는
-0.99~1.11이다. 계수 범위를 제한하지 않은 Transformer 헤드(추가 대조)의 run 6 손상비는 9.2~75로 제한한 헤드의 2.99~10보다 크므로,
-계수 범위의 제한이 과대 추정의 원인이라는 근거는 없다. 네 헤드가 run 6을 과대 추정하는 원인과 LSTM 헤드만 안정한 이유는 이 데이터로
-규명할 수 없다. run 6에서 붐은 1.61 Hz로 진동하고 2 Hz 경사각 필터는 이 주파수에서 진폭의 71 %를 통과시키므로, 경사각 오차가 원인일
-수도 있다. run 6에서 리프트 실린더 로드 측 압력은 최댓값이 학습 표준편차의 47배에 이르고 압력 구성비도 다른 운전보다 학습 표본에서
-멀다. 계수와 자세 항을 다른 180 kg 운전의 범위로 자른 손상비는 사후 진단으로만 아래 표에 남기며, 원인을 가리는 근거로 쓰지 않는다.
-
-세 보류 하중 모두에서 허용 구간 안에 드는 헤드는 LSTM 헤드뿐이다. 95 kg을 보류하면 헤드의 손상비는 0.76~1.05로 직접 출력의
-0.85~1.11보다 1에 가깝지 않고, 나머지 네 헤드는 180 kg을 run 6 때문에 과대 추정한다. 따라서 헤드의 이점은 고하중 외삽에 있다. 정역학
-모델은 세 보류 하중 모두에서 허용 구간 안에 든다.
-
-| 결과 | 값 | 파일 |
-|---|---|---|
-| 정역학 헤드의 278 kg 손상비, 다섯 모델, 모든 시드, m = 3 / m = 5 | 0.89~0.99 / 0.86~1.06 | `sequence/table_backbones.csv` |
-| 정역학 헤드의 손상 이득 d5(1.3), 다섯 모델(정역학 모델은 정의상 1) | 0.92~1.00 | `sequence/table_backbones.csv` |
-| 같은 손상비, 30,000 단계 학습, m = 3 / m = 5 | 0.89~0.98 / 0.84~0.98 | `sequence/sensitivity_table.csv` |
-| 압력 구성비가 학습 데이터의 성분별 최솟값~최댓값을 벗어난 278 kg 표본 | 534,044개 중 1개 | `strain/pressure_direction_coverage.csv` |
-| 압력 구성비가 학습 데이터의 성분별 0.5~99.5 백분위수 범위를 벗어난 표본, 278 kg / 다른 세 하중 | 4.9 / 4.6~5.7 % | `strain/pressure_direction_coverage.csv` |
-| 네 챔버의 압력값도 입력받는 헤드의 278 kg 손상비(m = 5), Transformer / LSTM(추가 대조) | 0.61~0.71 / 0.74~0.84 | `sequence/ratio.csv` |
-| 278 kg 손상비(m = 5)가 허용 구간에 드는 학습, 다섯 모델 × 시드 다섯 개, 정역학 헤드 / 압력값도 입력받는 헤드(사후 분석) | 25회 중 25회 / 25회 중 4회 | `sequence/seed_check.csv` |
-| 같은 Transformer 헤드의 손상 이득 d5(1.3) | 0.77~0.79 | `sequence/scaling.csv` |
-| Homogeneous TCN(추가 대조)의 278 kg 손상비(m = 5) / 손상 이득 d5(1.3) | 0.82~0.95 / 0.99~1.01 | `sequence/table_backbones.csv` |
-| Chronos-2 헤드(추가 대조)의 278 kg 손상비(m = 5) | 0.90~0.96 | `sequence/table_backbones.csv` |
-| 95 kg 보류 손상비(m = 5), 다섯 헤드 / 다섯 직접 출력 | 0.76~1.05 / 0.85~1.11 | `sequence/ratio.csv` |
-| run 6 손상비(m = 5, 180 kg 보류 학습), LSTM 헤드 | 0.90~1.14 | `sequence/table_backbones.csv` |
-| 같은 손상비, 나머지 네 헤드 / Chronos-2 헤드 | 2.55~320 / 4.0~13 | `sequence/table_backbones.csv` |
-| 같은 손상비, LTI SSM과 Mamba-2의 직접 출력 / ReLU TCN과 Transformer의 직접 출력 | 0.79~1.14 / 1.9~4.1 | `sequence/table_backbones.csv` |
-| 같은 손상비, 계수를 제한하지 않은 / 제한한 Transformer 헤드 | 9.2~75 / 2.99~10 | `sequence/ratio.csv`, `sequence/table_backbones.csv` |
-| run 6을 뺀 180 kg 손상비(m = 5), LSTM을 뺀 네 헤드 | 0.99~1.11 | `sequence/head_coefficients.csv`(`others_ratio_stored`) |
-| run 6에서 붐이 진동하는 주파수 / 그 주파수에서 2 Hz 경사각 필터가 통과시키는 진폭 | 1.61 Hz / 71 % | `strain/run6_vibration.csv` |
-| 리프트 실린더 로드 측 압력을 학습 표준편차로 나눈 값의 최댓값, run 6 / 다른 운전 | 47 / 4.9 | `sequence/head_coefficients.csv` |
-| 가장 가까운 학습 표본까지 압력 구성비 거리의 99 백분위수, run 6 / 다른 180 kg 운전(추가 분석) | 0.14 / 0.019 | `strain/pressure_direction_coverage.csv` |
-| 계수와 자세 항을 다른 180 kg 운전의 0.5~99.5 백분위수 범위로 자른 뒤의 run 6 손상비, ReLU TCN / Transformer 헤드(사후 진단) | 2.1~13 / 0.88~1.27 | `sequence/head_coefficients.csv` |
-| 같은 처리의 run 6 손상비, LTI SSM / Mamba-2 헤드(사후 진단) | 1.1~1.8 / 1.0~18 | `sequence/head_coefficients.csv` |
+Table 2와 Table 3의 90 bar 열과 278 kg 변형률 R² 열은 사후 분석이다.
 
 ## 재현
 
-PATU655Stress를 [10.17632/rn5j42rpyr.1](https://doi.org/10.17632/rn5j42rpyr.1)에서 내려받아 CSV 파일을 `raw/` 폴더에
-모으고, 그 상위 폴더를 `PATU655_DIR`로 지정한다. `SEQUENCE_MODELS_DIR`은 `sequence.train`이 학습한 모델과 예측을 저장하고
-이후 단계가 읽는 폴더이다. 이미 있는 모델은 다시 학습하지 않으므로, 처음부터 실행할 때는 빈 폴더를 지정한다. 모든 명령은
-Linux에서 저장소 최상위 폴더를 기준으로 실행한다.
+`results/`에는 원고 수치를 담은 결과 파일이 들어 있으므로, `uv sync` 뒤 마지막 명령은 데이터 없이도 그림과 표를 다시
+만든다. 계산 전체를 다시 하려면 PATU655Stress를 [doi:10.17632/rn5j42rpyr.1](https://doi.org/10.17632/rn5j42rpyr.1)에서
+내려받아 CSV 파일을 `raw/` 폴더에 모으고, 그 상위 폴더를 `PATU655_DIR`로 지정한다. `sequence.train`은 이미 있는 모델을
+다시 학습하지 않으므로, 처음부터 실행할 때는 `SEQUENCE_MODELS_DIR`에 빈 폴더를 지정한다. 모든 명령은 저장소 최상위
+폴더에서 실행하며, 주석은 그 결과를 쓰는 원고의 절과 그림·표이다.
 
 ```sh
 uv sync
-export PATU655_DIR=/path/to/PATU655Stress      # raw/*.csv가 있는 폴더
-export SEQUENCE_MODELS_DIR=/path/to/models      # sequence.train이 저장하고 이후 단계가 읽는 폴더
-export OMP_NUM_THREADS=1
-# 정역학 모델과 데이터 확인(CPU)
-uv run python -m strain.physics
-uv run python -m strain.force_ratio
-uv run python -m damage.ratio
-uv run python -m strain.sensors
-uv run python -m calibration.budget
-uv run python -m calibration.fresh_draws
-uv run python -m calibration.light_to_heavy
-# 시퀀스 모델(CUDA GPU)
-PYTHONPATH=. uv run --script sequence/chronos_embeddings.py   # Chronos-2 모델의 입력
-uv run python -m sequence.train
-uv run python -m sequence.ratio
-uv run python -m sequence.scaling --with-run6
-uv run python -m sequence.scaling
-uv run python -m sequence.table
-uv run python -m sequence.head_coefficients
-uv run python -m sequence.sensitivity train   # 학습 단계 수와 은닉 차원 설정
-uv run python -m sequence.sensitivity score
-uv run python -m sequence.seed_check train    # 278 kg 보류, 헤드와 압력값 대조의 시드 다섯 개
-uv run python -m sequence.seed_check score
-# 그림, 표, 테스트
-uv run python -m figures.paper
+export PATU655_DIR=/path/to/PATU655Stress SEQUENCE_MODELS_DIR=/path/to/models OMP_NUM_THREADS=1
+
+uv run python -m data.force_ratio                # 2.1절, Table 1
+uv run python -m data.angle_spectrum             # 2.1절, 5.3절
+uv run python -m damage.share                    # 2.3절, 5.3절
+uv run python -m damage.boom_mode                # 2.3절
+uv run python -m statics.lines                   # 3.1절
+uv run python -m statics.validation              # 3.2절, Fig. 2(a), Table 1
+uv run python -m statics.calibration             # 3.3절
+uv run python -m statics.fresh_draws             # 3.3절, Fig. 2(b)
+uv run python -m statics.sensors                 # 3.3절
+
+uv run python -m sequence.train                  # GPU
+uv run python -m sequence.score                  # 4.2절, 5.2절, Table 2–3, Fig. 3
+uv run python -m sequence.scaling --with-run6    # 4.3절, 처음 고른 12회
+uv run python -m sequence.scaling                # 4.3절, 다시 고른 12회(사후 분석), Fig. 3(b)
+uv run python -m sequence.table                  # Table 2
+uv run python -m sequence.composition            # 5.2절
+uv run python -m sequence.head_coefficients      # GPU, 5.3절
+uv run python -m sequence.sensitivity train      # GPU
+uv run python -m sequence.sensitivity score      # 4.2절, 5.2절
+uv run python -m sequence.seed_check train       # GPU
+uv run python -m sequence.seed_check score       # 5.2절(사후 분석)
+
 uv run pytest
+uv run python -m figures.paper
 ```
 
-정역학 모델의 각 스크립트는 `taskset`이 허용한 CPU마다 작업자를 하나씩 쓰며, BLAS 스레드가 하나이면 반복 실행해도 출력이 바이트
-단위로 같다. 시퀀스 모델은 GPU에서 결정론적 커널과 float32로 학습하므로, 같은 GPU와 같은 소프트웨어 버전에서 다시 실행하면 같은
-결과가 나온다. 보고한 값은 RTX 5080(sm_120)과 torch 2.14.1(CUDA 13.0 빌드)에서 얻은 값이다. Chronos-2 모델은 학습 전에 임베딩
-주성분을 BLAS로 구한다. 주성분의 끝자리가 BLAS 스레드 수에 따라 달라지므로, 보고한 값은 `OMP_NUM_THREADS=1`에서 얻은 값이다.
-테스트는 정역학 모델 쪽에서 운전 수, 측정 변형률의 스파이크 제거 규칙, 손상도 계산, 278 kg의 정역학 직선과 학습 하중 대비 위치,
-경사각 필터 아래의 자세 대역, run 6의 붐 진동 주파수와 그 주파수에서 필터가 통과시키는 진폭, 하중 보류 손상비와 손상도가 가장 큰 두
-운전을 제외한 손상비, 게이지별·운전별 손상비와 측정 손상도 비중, 보정 운전량, 같은 자세 힘 비, 압력 구성비의 학습 범위를 검증한다.
-시퀀스 모델 쪽에서는 헤드 출력이 압력 크기의 1차식이라는 성질, 표의 정확도 조건 판정과 순위 상관, LSTM의 손상 이득, 학습 단계 수와
-은닉 차원의 민감도 판정과 손상비 변화를 검증한다.
+손상 이득은 학습에 쓴 180 kg 운전 12회에서 구한다. 처음 고른 12회는 6번 운전이 손상도의 절반가량을 차지하므로 사후
+분석으로 6번 운전을 빼고 다시 고른다. 4.3절의 손상 이득 부족분 1 − d<sub>5</sub>(1.3)은 다시 고른 12회로는 직접 출력의
+278 kg 리프트 붐 손상비가 정역학 모델에 못 미치는 부분의 60–77 %이고, 처음 고른 12회로는
+34–71 %이다(`sequence/scaling_deficit.csv`).
+
+정역학 모델 스크립트는 할당된 CPU마다 프로세스를 하나씩 쓰며, BLAS 스레드가 하나이면 반복 실행해도 출력이 바이트
+단위로 같다. 시퀀스 모델은 CUDA GPU에서 결정론적 커널과 float32로 학습하며, 보고한 값은 RTX 5080(sm_120)과
+torch 2.14.1(CUDA 13.0 빌드)의 결과이다.
 
 ## 데이터, 라이선스, 출처
 
-PATU655Stress는 LUT University의 PATU 655 유압 임업용 크레인에서 측정한 데이터이며, 데이터 논문은 Saeed, Zhidchenko and
-Handroos, *Data in Brief* 66:112848 (2026)이다. 그림에서 크레인을 그리는 핀 위치는 Khadim이 공개한 이 크레인의 모델을
-따른다([SLIDE-EstimatingStructuralDeflection](https://github.com/qkhadim22/SLIDE-EstimatingStructuralDeflection)
-@974f0fd). 리프트 실린더의 내경 100 mm와 로드 지름 56 mm는 Komarov, Zhidchenko and Handroos, SICFP'25의 표 1을 따른다.
+코드는 MIT 라이선스로 배포한다(`LICENSE`). PATU655Stress 데이터는 원 출처가
+[CC BY 4.0](https://creativecommons.org/licenses/by/4.0/)으로 배포하며, 이 저장소에는 포함하지 않는다.
 
-코드는 MIT 라이선스로 배포한다(`LICENSE`). PATU655Stress 데이터는 원 출처에서 CC BY 4.0으로 배포하며, 이 저장소에는
-포함하지 않는다.
+- PATU655Stress: LUT 대학교의 PATU655 임업용 유압 크레인 측정 데이터. Saeed, Zhidchenko, Handroos, *Data in Brief*
+  66:112848, 2026.
+- 그림의 크레인 핀 위치: Khadim이 공개한 저장소
+  [SLIDE-EstimatingStructuralDeflection](https://github.com/qkhadim22/SLIDE-EstimatingStructuralDeflection) @974f0fd.
+- 리프트 실린더의 내경 100 mm와 로드 지름 56 mm: Komarov, Zhidchenko, Handroos, SICFP'25의 표 1.
+
+시퀀스 모델과 정역학 헤드는 저장소의 PyTorch 구현이다.
