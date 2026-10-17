@@ -19,7 +19,7 @@ def quiet_run(seed=0, moving=False):
 
 def test_clean_2hz_sine_is_left_untouched():
     """The candidate threshold alone flags about half of a smooth 2 Hz oscillation, so a despiker built on it would
-    clip real peaks; the width gate of R_min keeps all of it, even with every sample at rest."""
+    clip real peaks; the width gate of the reference rule keeps all of it, even with every sample at rest."""
     signals = quiet_run()
     t = np.arange(N) / SAMPLE_RATE
     sine = 100 * np.sin(2 * np.pi * 2.0 * t)

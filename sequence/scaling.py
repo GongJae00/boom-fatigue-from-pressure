@@ -37,8 +37,7 @@ from data.study import WORKERS, load_study
 from sequence.models import DIRECT, MODELS, TABLE_MODELS, channel_fingerprint, channels
 from sequence.networks import windowed
 from sequence.train import SEEDS, stored_state, training_runs
-from strain.inputs import map_inputs, pressure_pose
-from strain.map import fit, make_design
+from statics.model import statics_inputs, statics_model
 
 RESULTS = Path(__file__).resolve().parents[1] / "results" / "sequence"
 SCALES = (1.0, 1.3)
@@ -63,7 +62,7 @@ def sweep_runs(study, with_run6=False):
 
 
 def m0_inputs(x):
-    return pressure_pose({c: x[:, k] for k, c in enumerate(PRESSURES + INCLINOMETERS)}, PRESSURES)
+    return statics_inputs({c: x[:, k] for k, c in enumerate(PRESSURES + INCLINOMETERS)})
 
 
 def lift_damage(lift_strain):
@@ -176,9 +175,9 @@ def main(with_run6=False):
     fingerprint = channel_fingerprint(run_channels)
 
     # M0 of the 278 kg fold in the units of its raw inputs F: strain = F w + const.
-    F = map_inputs(study.runs, "pressures_pose")
+    F = [statics_inputs(r.signals) for r in study.runs]
     F_all = np.vstack(F)
-    beta, intercept = fit(make_design(F, study.strain), np.flatnonzero(study.payload != FOLD).tolist())
+    beta, intercept = statics_model(F, study.strain).calibrate(np.flatnonzero(study.payload != FOLD).tolist())
     w = beta / F_all.std(0)[:, None]
     const = intercept - (F_all.mean(0) / F_all.std(0)) @ beta
     pressure_part = {i: (F[i][:, :28] @ w[:28])[:, LIFT_GAUGES] for i in runs}

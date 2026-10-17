@@ -28,8 +28,7 @@ import numpy as np
 import torch
 from torch import nn
 
-from damage.ratio import held_out
-from data.study import WORKERS, load_study
+from data.study import WORKERS, held_out, load_study
 from sequence.models import MODELS, channel_fingerprint, channels
 from sequence.networks import windowed
 

@@ -10,7 +10,6 @@ from scipy.ndimage import label, median_filter
 from scipy.signal import butter, filtfilt
 
 SAMPLE_RATE = 57.7  # Hz, one rate for all runs; the runs' time stamps give 56.9-58.7 Hz
-RAW_DIR = Path(os.environ["PATU655_DIR"]) / "raw"
 
 # Gauges 1, 4, 5 sit on the lift boom and gauge 2 on the jib. Gauge 3 is at the noise floor and is
 # used only as a common-mode witness for spikes.
@@ -123,8 +122,8 @@ def read_frames(path):
 def read_run(path):
     """One run (read_frames) with both inclinometers turned into boom angles (boom_angle) with their own boom's gyro.
 
-    Every consumer of the angles (strain map, sensor sets, sequence models) reads the filtered angles, in calibration
-    and prediction alike.
+    Every consumer of the angles (statics model, sequence models) reads the filtered angles, in calibration and
+    prediction alike.
     """
     d = read_frames(path)
     name = path.name
@@ -135,9 +134,6 @@ def read_run(path):
                time_ns=d.iloc[:, 0].values.astype(np.int64), signals=signals)
 
 
-def run_paths(raw_dir=RAW_DIR):
-    return sorted(Path(raw_dir).glob("*.csv"))
-
-
-def load_runs(raw_dir=RAW_DIR):
-    return [read_run(p) for p in run_paths(raw_dir)]
+def run_paths():
+    """The run files of the dataset in $PATU655_DIR, in sorted name order."""
+    return sorted((Path(os.environ["PATU655_DIR"]) / "raw").glob("*.csv"))

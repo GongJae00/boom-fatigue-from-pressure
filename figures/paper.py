@@ -19,9 +19,9 @@ table2       Table 2. The direct outputs and the statics model: output form at a
 table3       Table 3. The statics heads, the magnitude-input control and the statics model: 278 kg strain R², the damage
              ratios with 95, 180 (and run 6) and 278 kg (and its 90-bar runs) held out, and d5(1.3).
 
-Every number is read from results/: damage/ratio*.csv, damage/run_damage.csv, calibration/fresh_draws_summary.csv,
-strain/force_ratio.csv, sequence/ratio.csv, sequence/scaling.csv and sequence/table_backbones.csv. The crane is drawn
-from the geometry in strain/physics.py. Damage ratios of the sequence models are four-gauge ratios at fc 5 Hz and
+Every number is read from results/: data/force_ratio.csv, statics/ratio*.csv, statics/run_damage.csv,
+statics/fresh_draws_summary.csv, sequence/ratio.csv, sequence/scaling.csv and sequence/table_backbones.csv. The crane
+is drawn from the geometry in data/crane.py. Damage ratios of the sequence models are four-gauge ratios at fc 5 Hz and
 m = 5, as min-max over the three training seeds.
 
 One visual system: ink for the statics model, gray for the direct output of a sequence model, blue for the statics
@@ -44,7 +44,7 @@ import pandas as pd
 
 from damage.miner import CELLS
 from sequence.table import ALLOWANCE_BAND, SCALE
-from strain import physics
+from data import crane
 
 ROOT = Path(__file__).resolve().parents[1]
 RESULTS, FIGS, TABLES = ROOT / "results", ROOT / "paper" / "figs", ROOT / "paper" / "tables"
@@ -136,14 +136,14 @@ def draw_crane(a):
     """Side view of the crane at a lift angle of 20 deg and a jib angle of -70 deg on the axes a: the chamber
     pressures of the lift and jib cylinders and the two boom inclinations are the inputs, gauges 1, 4, 5 (lift boom)
     and 2 (jib) the reference. The jib-cylinder linkage is schematic."""
-    a1, a2 = np.deg2rad(20 - physics.INCL1_OFFSET), np.deg2rad(-70)
+    a1, a2 = np.deg2rad(20 - crane.INCL1_OFFSET), np.deg2rad(-70)
     def lift(p):
-        return physics.rotate(np.array([a1]), np.asarray(p, float))[0]
+        return crane.rotate(np.array([a1]), np.asarray(p, float))[0]
 
-    j2 = lift(physics.J2)
+    j2 = lift(crane.J2)
 
     def tilt(p):
-        return j2 + physics.rotate(np.array([a2]), np.asarray(p, float))[0]
+        return j2 + crane.rotate(np.array([a2]), np.asarray(p, float))[0]
 
     a.set_aspect("equal", adjustable="datalim")
     a.axis("off")
@@ -151,16 +151,16 @@ def draw_crane(a):
     base = -1.25  # the pillar is cut short of its 1.75 m
     a.plot([0.08, 0.05, -0.05, -0.08], [base, 0, 0, base], color=MUTED, lw=0.9)
     a.plot([-0.3, 0.45], [base, base], color=MUTED, lw=1.4)
-    a.plot(*np.array([lift((-0.12, 0)), lift(physics.J2 + (0.06, 0))]).T, color=INK, lw=3.0, solid_capstyle="round")
+    a.plot(*np.array([lift((-0.12, 0)), lift(crane.J2 + (0.06, 0))]).T, color=INK, lw=3.0, solid_capstyle="round")
     a.plot(*np.array([j2, tilt((0.12, 0.30))]).T, color=MUTED, lw=0.9)
     a.plot(*np.array([tilt((-0.15, 0.30)), tilt((1.75, 0.30))]).T, color=INK, lw=2.4, solid_capstyle="round")
-    tip = tilt(physics.TIP)
+    tip = tilt(crane.TIP)
     a.plot(*np.array([tilt((1.55, 0.337)), tip]).T, color=MUTED, lw=1.4)
     a.plot([tip[0], tip[0]], [tip[1], tip[1] - 0.18], color=MUTED, lw=0.6)
     a.add_patch(plt.Circle((tip[0], tip[1] - 0.28), 0.10, color=LIGHT, zorder=3))
 
-    rod = lift(physics.LIFT_ROD_PIN)
-    pillar_pin = np.asarray(physics.PILLAR_PIN, float)
+    rod = lift(crane.LIFT_ROD_PIN)
+    pillar_pin = np.asarray(crane.PILLAR_PIN, float)
     a.plot(*np.array([pillar_pin, rod]).T, color=MUTED, lw=2.2, solid_capstyle="butt")
     jib_cylinder = lift((0.55, 0.23)), lift((2.60, 0.23))
     a.plot(*np.array(jib_cylinder).T, color=MUTED, lw=1.9, solid_capstyle="butt")
@@ -174,7 +174,7 @@ def draw_crane(a):
         a.annotate(text, xy, xytext=at, fontsize=7, ha=ha, va="center", linespacing=1.15,
                    arrowprops=dict(arrowstyle="-", lw=0.5, color=MUTED, shrinkA=1, shrinkB=1.5))
 
-    gauge_lift, gauge_jib = lift((0.745, 0.0)), tilt(physics.JIB_SECTION)
+    gauge_lift, gauge_jib = lift((0.745, 0.0)), tilt(crane.JIB_SECTION)
     incl1, incl2 = lift((1.20, 0.06)), tilt((0.75, 0.38))
     for p in (gauge_lift, gauge_jib):
         a.plot(*p, "s", ms=4.0, color=INK, mec="white", mew=0.5, zorder=5)
@@ -280,12 +280,12 @@ def validation():
     """Fig. 2 Accuracy and calibration effort of the statics model. (a) Four-gauge damage ratio with each payload held
     out of calibration, per payload and over all step or all trajectory runs; the band marks +-10 %, the dotted lines
     +-20 %. (b) Share of groups of 30 calibrations, each on K runs spread over three payloads, that meet the calibration
-    criterion (damage.ratio.converged: median within +-10 % and at least 90 % of the 30 within +-20 %, in all four
+    criterion (statics.calibration.converged: median within +-10 % and at least 90 % of the 30 within +-20 %, in all four
     cells), picked from 150 fresh draws per K; the bar spans the two fresh draw sets (post hoc,
     calibration.fresh_draws)."""
-    per_payload = pd.read_csv(RESULTS / "damage" / "ratio_payload.csv")
-    per_mode = pd.read_csv(RESULTS / "damage" / "ratio.csv")
-    pass_rate = pd.read_csv(RESULTS / "calibration" / "fresh_draws_summary.csv")
+    per_payload = pd.read_csv(RESULTS / "statics" / "ratio_payload.csv")
+    per_mode = pd.read_csv(RESULTS / "statics" / "ratio.csv")
+    pass_rate = pd.read_csv(RESULTS / "statics" / "fresh_draws_summary.csv")
     offsets = dict(zip(CELLS, (-0.27, -0.09, 0.09, 0.27)))
 
     fig, (a, b) = plt.subplots(2, 1, figsize=(COLUMN, 65 * MM), height_ratios=(1.6, 1))
@@ -414,8 +414,8 @@ def write_table(name, rows, columns):
 def table1():
     """Table 1 Runs of each payload by type, the supply pressure of its step runs, and the median same-pose
     lift-cylinder force relative to 180 kg (strain/force_ratio.csv). Two header rows; "<" and "^" join cells."""
-    runs = pd.read_csv(RESULTS / "damage" / "run_damage.csv").drop_duplicates("run")
-    force = pd.read_csv(RESULTS / "strain" / "force_ratio.csv").set_index("payload").ratio_p50
+    runs = pd.read_csv(RESULTS / "statics" / "run_damage.csv").drop_duplicates("run")
+    force = pd.read_csv(RESULTS / "data" / "force_ratio.csv").set_index("payload").ratio_p50
     rows = []
     for payload, group in runs.groupby("payload"):
         step = group[group["mode"] == "step"]

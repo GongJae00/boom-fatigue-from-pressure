@@ -15,13 +15,12 @@ from damage.miner import damage_table
 from damage.ratio import ratio
 from data.runs import RUN6
 from sequence.models import MODELS
-from sequence.ratio import fold_row, m0_predictions, training_supply_runs
+from sequence.score import fold_row, m0_predictions, training_supply_runs
 from sequence.scaling import deficit_explained, scaled, sweep_runs
 from sequence.seed_check import CONTROLS, HEADS
 from sequence.sensitivity import DIRECT, VARIANTS, summary, verdict
 from sequence.table import backbone_table
 from sequence.train import FOLDS, SEEDS, VALIDATION_RUNS, fold_runs, training_runs
-from strain.map import calibrate
 
 ROOT = Path(__file__).resolve().parents[1]
 
@@ -46,29 +45,29 @@ def test_validation_draw_is_stratified_and_keeps_small_payloads_in_training(stud
                 assert drawn == 0
 
 
-def test_m0_per_seed_is_fitted_on_the_training_runs_only(study, design):
+def test_m0_per_seed_is_fitted_on_the_training_runs_only(study, statics):
     """M0's counterpart of each sequence model is fitted on that seed's training runs: changing the validation runs'
     strain leaves its prediction unchanged, and it differs from M0 fitted on the whole pool."""
     fold, seed = 278, 20
     training, validation = training_runs(study.payload, fold, seed)
     held = fold_runs(study.payload, fold)[1][:3]
-    predicted = m0_predictions(study, design, fold, seed)
-    disturbed = replace(design, sums=[dict(r, sy=2 * r["sy"], Szy=2 * r["Szy"]) if i in validation else r
-                                      for i, r in enumerate(design.sums)])
-    refit = calibrate(disturbed, training)
-    whole_pool = calibrate(design, training + validation)
+    predicted = m0_predictions(study, statics, fold, seed)
+    disturbed = replace(statics, sums=[dict(r, sy=2 * r["sy"], Szy=2 * r["Szy"]) if i in validation else r
+                                       for i, r in enumerate(statics.sums)])
+    refit = disturbed.calibrate(training)
+    whole_pool = statics.calibrate(training + validation)
     for i in held:
-        assert np.array_equal(predicted[i], refit(i))
-        assert not np.allclose(predicted[i], whole_pool(i))
+        assert np.array_equal(predicted[i], statics.strain(i, refit))
+        assert not np.allclose(predicted[i], statics.strain(i, whole_pool))
 
 
-def test_scorer_on_held_out_m0(study, design, measured):
+def test_scorer_on_held_out_m0(study, statics, measured):
     """M0 of the 180 kg fold, fitted on the training runs of seed 20, scores as its row of results/sequence/ratio.csv:
     lift-boom R^2 0.901 and four-gauge damage ratio 0.901 (m = 3) and 0.927 (m = 5) at fc 5 Hz, 0.989 for run 6
     alone. The tolerance holds with one BLAS thread, the condition under which the tests are run."""
     held = np.flatnonzero(study.payload == 180).tolist()
     run6 = next(i for i, r in enumerate(study.runs) if r.name.startswith(RUN6))
-    predicted = m0_predictions(study, design, 180, 20)
+    predicted = m0_predictions(study, statics, 180, 20)
     D_pred = np.full(measured.shape, np.nan)
     D_pred[held] = [damage_table(predicted[i]) for i in held]
     row = fold_row(study, measured, predicted, D_pred, held, run6, training_supply_runs(study, held))
@@ -89,13 +88,13 @@ def test_sweep_runs_leave_out_run6_unless_asked(study):
     assert all(study.payload[i] == 180 for i in reported + with_run6)
 
 
-def test_training_supply_runs_278kg(study, design, measured):
+def test_training_supply_runs_278kg(study, statics, measured):
     """On the 278 kg fold, 18 of the 33 held-out runs are step runs at 90 bar, a supply pressure of the training step
     runs; the 13 step runs at 100-130 bar and the two trajectory runs are left out. M0 of seed 20 scores 1.002 over the
     18 (results/sequence/ratio.csv, all_m5_training_supply)."""
     held = np.flatnonzero(study.payload == 278).tolist()
     supply_runs = training_supply_runs(study, held)
-    predicted = m0_predictions(study, design, 278, 20)
+    predicted = m0_predictions(study, statics, 278, 20)
     D_pred = np.full(measured.shape, np.nan)
     D_pred[supply_runs] = [damage_table(predicted[i]) for i in supply_runs]
     assert len(supply_runs) == 18

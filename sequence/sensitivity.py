@@ -32,7 +32,7 @@ from damage.miner import measured_damage
 from data.runs import RUN6
 from data.study import WORKERS, load_study
 from sequence.models import DIRECT, MODELS, Direct, channel_fingerprint, channels
-from sequence.ratio import RESULTS, fold_row, prediction_damage, training_supply_runs
+from sequence.score import RESULTS, fold_row, prediction_damage, training_supply_runs
 from sequence.table import ALLOWANCE_BAND, GATE_MARGIN
 from sequence.train import FOLDS, SEEDS, STEPS, deterministic_cuda, fold_runs, job, models_dir, stored_record
 

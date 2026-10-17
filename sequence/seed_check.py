@@ -23,11 +23,10 @@ from damage.miner import measured_damage
 from data.runs import RUN6
 from data.study import WORKERS, load_study
 from sequence.models import MODELS, MagnitudeHead, channel_fingerprint, channels
-from sequence.ratio import RESULTS, fold_row, m0_predictions, prediction_damage, training_supply_runs
+from sequence.score import RESULTS, fold_row, m0_predictions, prediction_damage, training_supply_runs
 from sequence.table import ALLOWANCE_BAND
 from sequence.train import SEEDS, deterministic_cuda, fold_runs, job, models_dir, stored_record
-from strain.inputs import map_inputs
-from strain.map import make_design
+from statics.model import statics_inputs, statics_model
 
 FOLD = 278
 CHECK_SEEDS = (*SEEDS, 23, 24)
@@ -62,7 +61,7 @@ def score():
     study = load_study(WORKERS)
     D_meas = measured_damage(study.strain, WORKERS)
     run6 = next(i for i, r in enumerate(study.runs) if r.name.startswith(RUN6))
-    design = make_design(map_inputs(study.runs, "pressures_pose"), study.strain)
+    design = statics_model([statics_inputs(r.signals) for r in study.runs], study.strain)
     fingerprint = channel_fingerprint([channels(r) for r in study.runs])
     runs = fold_runs(study.payload, FOLD)[1]
 

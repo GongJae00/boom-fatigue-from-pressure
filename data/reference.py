@@ -1,4 +1,4 @@
-"""R_min reference strain: the measured strain with only short electrical spikes removed.
+"""Reference strain: the measured strain with only short electrical spikes removed.
 
 Rule, fixed before any damage ratio was computed. A candidate cluster on a gauge is a run of samples whose excursion
 from the 15-sample rolling median exceeds the candidate threshold below, with gaps of one sample merged.
@@ -68,7 +68,7 @@ def spike_near(excursion, sigma, t, max_width):
 
 
 def reference_strain(signals):
-    """R_min strain [n, 4] for gauges 1, 2, 4, 5 of one run; `signals` maps channel name to samples."""
+    """Reference strain [n, 4] for gauges 1, 2, 4, 5 of one run; `signals` maps channel name to samples."""
     rest = rest_mask(signals)
     median, excursion, sigma = {}, {}, {}
     for c in GAUGES + [GAUGE3] + WITNESSES:

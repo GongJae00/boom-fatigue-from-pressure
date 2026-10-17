@@ -2,7 +2,7 @@
 path reads.
 
 Every model reads the raw channels x [n, 6] of a run, the four chamber pressures p = (PA1, PB1, PA2, PB2) in bar
-followed by the two boom angles in degrees, and predicts the R_min strain of gauges 1, 2, 4, 5 standardised with the
+followed by the two boom angles in degrees, and predicts the reference strain of gauges 1, 2, 4, 5 standardised with the
 training runs' mean and sd. No payload is read. The output paths:
 
 - `Direct`: the network maps the six standardised channels to the strain.
@@ -54,7 +54,7 @@ class SequenceModel(nn.Module):
         self.register_buffer("strain_sd", torch.ones(4, dtype=torch.float64))
 
     def standardise_on(self, channels, strain):
-        """Take the training statistics from the training runs' raw channels and R_min strain."""
+        """Take the training statistics from the training runs' raw channels and reference strain."""
         y = np.vstack(strain)
         self.strain_mean.copy_(torch.from_numpy(y.mean(0)))
         self.strain_sd.copy_(torch.from_numpy(y.std(0)))

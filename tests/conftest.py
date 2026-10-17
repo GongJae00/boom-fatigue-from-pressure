@@ -7,8 +7,7 @@ from data.study import WORKERS, load_study
 from sequence.models import MODELS
 from sequence.scaling import scaled
 from sequence.seed_check import CONSTRUCTORS
-from strain.inputs import map_inputs
-from strain.map import make_design
+from statics.model import statics_inputs, statics_model
 
 
 @pytest.fixture(scope="session")
@@ -17,9 +16,9 @@ def study():
 
 
 @pytest.fixture(scope="session")
-def design(study):
-    """Design of the reported map: pressures x pose inputs against the R_min strain."""
-    return make_design(map_inputs(study.runs, "pressures_pose"), study.strain)
+def statics(study):
+    """The statics model on every run."""
+    return statics_model([statics_inputs(r.signals) for r in study.runs], study.strain)
 
 
 @pytest.fixture(scope="session")

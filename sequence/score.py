@@ -27,10 +27,14 @@ from data.runs import LIFT_GAUGES, RUN6, supply_pressure
 from data.study import WORKERS, load_study
 from sequence.models import TABLE_MODELS, channel_fingerprint, channels
 from sequence.train import FOLDS, SEEDS, fold_runs, stored_record, training_runs
-from strain.inputs import map_inputs
-from strain.map import calibrate, make_design, r2
+from statics.model import statics_inputs, statics_model
 
 RESULTS = Path(__file__).resolve().parents[1] / "results" / "sequence"
+
+
+def r2(strain, prediction):
+    """Strain R^2 per gauge of one run, 1 - SSE / SST with SST about the run's own mean."""
+    return 1 - np.sum((strain - prediction) ** 2, axis=0) / np.sum((strain - strain.mean(0)) ** 2, axis=0)
 
 
 def fold_row(study, D_meas, predicted, D_pred, runs, run6, supply_runs):
@@ -61,17 +65,17 @@ def prediction_damage(predicted):
     return damage_table(predicted.astype(float))
 
 
-def m0_predictions(study, design, fold, seed):
+def m0_predictions(study, model, fold, seed):
     """Held-out strain of M0 fitted on the training runs of the sequence models of this fold and seed."""
-    m0 = calibrate(design, training_runs(study.payload, fold, seed)[0])
-    return {i: m0(i) for i in fold_runs(study.payload, fold)[1]}
+    coefficients = model.calibrate(training_runs(study.payload, fold, seed)[0])
+    return {i: model.strain(i, coefficients) for i in fold_runs(study.payload, fold)[1]}
 
 
 def main():
     study = load_study(WORKERS)
     D_meas = measured_damage(study.strain, WORKERS)
     run6 = next(i for i, r in enumerate(study.runs) if r.name.startswith(RUN6))
-    design = make_design(map_inputs(study.runs, "pressures_pose"), study.strain)
+    design = statics_model([statics_inputs(r.signals) for r in study.runs], study.strain)
     fingerprint = channel_fingerprint([channels(r) for r in study.runs])
 
     predictions = {("M0", seed): {fold: m0_predictions(study, design, fold, seed) for fold in FOLDS} for seed in SEEDS}

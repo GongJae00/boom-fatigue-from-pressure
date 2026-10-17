@@ -1,14 +1,13 @@
-"""Robustness of the calibration budget to the draw set.
+"""Fresh calibration draws (post hoc): whether the calibration budget depends on the particular draw set.
 
-The budget curve (calibration/budget.py) rests on one fixed-in-advance set of 30 spread draws per size K. Here two fresh
-sets of 150 spread draws per K (data.draws.fresh_spread_draws, seeds FRESH_SEEDS) are scored the same way: M0 fitted on
-each draw, damage ratio over all four gauges and the runs outside the draw, per (fc, m) cell. Per seed and K:
+The budget (statics/calibration.py) rests on one set of 30 spread draws per size K, fixed in advance. Here two fresh
+sets of 150 spread draws per K (data.draws.fresh_spread_draws, seeds FRESH_SEEDS) are scored the same way: the statics
+model calibrated on each draw, its damage ratio over the four gauges and the runs outside the draw, per (fc, m) cell.
+Per seed and K:
 - the share of draws within +-20 % per cell, with its binomial standard error;
-- whether the 150 draws meet the convergence criterion (damage.ratio.converged) in all four cells;
-- the 30-draw pass rate: how often 30 draws picked at random from the 150 (20,000 picks, default_rng(0)) meet the
-  criterion in all four cells, the chance that a fresh set the size of the fixed-in-advance one passes.
-Run as `python -m calibration.fresh_draws`; writes results/calibration/fresh_draws.csv (per draw and cell) and
-results/calibration/fresh_draws_summary.csv (per seed and K).
+- whether the 150 draws meet the criterion (statics.calibration.converged) in all four cells;
+- the pass rate: how often a group of 30 calibrations picked at random from the 150 (20,000 picks, default_rng(0))
+  meets the criterion in all four cells, the chance that a fresh group the size of the fixed one passes.
 """
 from pathlib import Path
 
@@ -16,20 +15,20 @@ import numpy as np
 import pandas as pd
 
 from damage.miner import CELLS, measured_damage
-from damage.ratio import calibrated_damage, converged, ratio
+from damage.ratio import ratio
 from data.draws import fresh_spread_draws
 from data.study import WORKERS, load_study
-from strain.inputs import map_inputs
-from strain.map import make_design
+from statics.calibration import calibrated_damage, converged
+from statics.model import statics_inputs, statics_model
 
-RESULTS = Path(__file__).resolve().parents[1] / "results" / "calibration"
+RESULTS = Path(__file__).resolve().parents[1] / "results" / "statics"
 FRESH_SEEDS = (404, 505)
 SIZES = (10, 15, 20, 25, 30)
 DRAWS, PICKED, PICKS = 150, 30, 20_000
 
 
 def pass_rate(ratios):
-    """Share of PICKS random picks of PICKED draws from ratios [draw, cell] that converge in every cell."""
+    """Share of PICKS groups of PICKED draws, picked at random from ratios [draw, cell], that converge in every cell."""
     rng = np.random.default_rng(0)
     picks = np.array([rng.choice(len(ratios), PICKED, replace=False) for _ in range(PICKS)])
     return np.mean(converged(ratios[picks], axis=1).all(1))
@@ -37,11 +36,11 @@ def pass_rate(ratios):
 
 def main():
     study = load_study(WORKERS)
-    design = make_design(map_inputs(study.runs, "pressures_pose"), study.strain)
+    model = statics_model([statics_inputs(r.signals) for r in study.runs], study.strain)
     D_meas = measured_damage(study.strain, WORKERS)
     draws = [(seed, K, d, runs) for seed in FRESH_SEEDS for K in SIZES
              for d, runs in enumerate(fresh_spread_draws(study.payload, seed, K, DRAWS))]
-    D_out = calibrated_damage(design, [runs for *_, runs in draws], WORKERS)
+    D_out = calibrated_damage(model, [runs for *_, runs in draws], WORKERS)
 
     rows = []
     for (seed, K, d, runs), D_pred in zip(draws, D_out):

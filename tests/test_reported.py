@@ -5,34 +5,39 @@ import numpy as np
 import pandas as pd
 import pytest
 
-from calibration.fresh_draws import DRAWS, pass_rate
+from damage.boom_mode import boom_mode
 from damage.miner import CELLS, damage_table
-from damage.ratio import (calibrated_damage, converged, damage_share_table, gauge_ratio_table, held_out_payload,
-                          payload_ratio_table, per_run_ratio_table, ratio, ratio_table, without_largest_runs_table)
+from damage.ratio import ratio
+from damage.share import cycles_beyond_training, damage_share_table
+from data.angle_spectrum import pose_bandwidth, run6_vibration
 from data.draws import budget_draws, fresh_spread_draws, twenty_run_draws
+from data.force_ratio import same_pose_envelope, same_pose_force_ratio
 from data.runs import LIFT_GAUGES
 from data.study import WORKERS
-from strain.inputs import map_inputs
-from strain.force_ratio import coverage_table, cycles_beyond_training, same_pose_envelope, same_pose_force_ratio
-from strain.map import calibrate, make_design
-from strain.physics import boom_mode, pose_bandwidth, run6_vibration, statics_lines
+from sequence.composition import coverage_table
+from statics.calibration import calibrated_damage, converged
+from statics.fresh_draws import DRAWS, pass_rate
+from statics.lines import statics_lines
+from statics.model import statics_model
+from statics.sensors import SENSOR_SETS
+from statics.validation import (gauge_ratio_table, held_out_strain, payload_ratio_table, per_run_ratio_table,
+                                ratio_table, without_largest_runs_table)
 
 
-def test_held_out_payload_ratio(study, design, measured):
-    """results/damage/ratio.csv, held-out payload, over step and trajectory runs at fc 2 and 5 Hz and m = 3 and 5: all
-    four gauges within 0.9201-1.0529. results/damage/ratio_payload.csv, over all runs of each payload: within 0.8359
-    (180 kg) - 1.3272 (148 kg). results/damage/ratio_without_largest_runs.csv: the two 278 kg runs at 100 bar carry
+def test_held_out_payload_ratio(study, statics, measured):
+    """results/statics/ratio.csv, held-out payload, over step and trajectory runs at fc 2 and 5 Hz and m = 3 and 5: all
+    four gauges within 0.9201-1.0529. results/statics/ratio_payload.csv, over all runs of each payload: within 0.8359
+    (180 kg) - 1.3272 (148 kg). results/statics/ratio_without_largest_runs.csv: the two 278 kg runs at 100 bar carry
     0.6726 of the step-run damage at fc 5 Hz, m = 5; without them the step-run ratio spans 0.8774-0.9326 and the
-    278 kg ratio 0.9012-0.9494. results/damage/ratio_gauge.csv: each lift-boom gauge (1, 4, 5) within 0.9086-1.0650
+    278 kg ratio 0.9012-0.9494. results/statics/ratio_gauge.csv: each lift-boom gauge (1, 4, 5) within 0.9086-1.0650
     over the eight cells and the jib gauge 2 within 0.8209-1.3246, the lift-boom gauges carrying 0.9754-0.9975 of the
     measured damage. results/damage/damage_share.csv at fc 5 Hz, m = 5: the two largest step runs carry 0.8471 and
     the 13 step runs at 100 bar or more 0.9073 of the 278 kg measured damage, run 6 carries 0.2074 of the 180 kg
-    measured damage, and at fc 5 Hz, m = 3 the two largest step runs carry 0.5333. results/damage/ratio_per_run.csv:
+    measured damage, and at fc 5 Hz, m = 3 the two largest step runs carry 0.5333. results/statics/ratio_per_run.csv:
     the ratio of each run on its own has medians 0.9364, 0.8822, 0.8750, 0.8571 and 71.3, 43.5, 80.6, 59.3 % of runs
     within +-20 % at (fc, m) = (2, 3), (2, 5), (5, 3), (5, 5)."""
-    predictions = held_out_payload(study.payload, lambda runs: calibrate(design, runs))
     with get_context("fork").Pool(WORKERS) as pool:
-        D_pred = np.array(pool.map(damage_table, predictions))
+        D_pred = np.array(pool.map(damage_table, held_out_strain(statics, study.payload)))
     r = pd.DataFrame(ratio_table(D_pred, measured, study.mode)).ratio
     assert np.allclose([r.min(), r.max()], [0.9201, 1.0529], rtol=0, atol=5e-5)
 
@@ -57,7 +62,7 @@ def test_held_out_payload_ratio(study, design, measured):
     lift_share = per_gauge[lift & (per_gauge["mode"] == "step")].groupby(["fc", "m"]).damage_share.sum()
     assert np.allclose([lift_share.min(), lift_share.max()], [0.9754, 0.9975], rtol=0, atol=5e-5)
 
-    shares = pd.DataFrame(damage_share_table(measured, study.mode, study.payload, names))
+    shares = pd.DataFrame(damage_share_table(measured, study))
     share = shares[(shares.fc == 5) & (shares.m == 5)].set_index("runs").share
     assert np.allclose(share[["two largest step runs", "step runs at 100 bar or more", "run 6"]],
                        [0.8471, 0.9073, 0.2074], rtol=0, atol=5e-5)
@@ -69,31 +74,31 @@ def test_held_out_payload_ratio(study, design, measured):
     assert np.allclose(per_run.within_20pct * 108, [77, 47, 87, 64])
 
 
-def calibration_ratios(study, design, measured, gauges, calibrations):
+def calibration_ratios(study, model, measured, gauges, calibrations):
     """Aggregate ratio over the runs outside each listed calibration: [calibration, (fc, m)]."""
-    D = calibrated_damage(design, calibrations, WORKERS)
+    D = calibrated_damage(model, calibrations, WORKERS)
     return np.array([[ratio(d, measured, [i for i in range(len(study.runs)) if i not in runs], gauges, fc, m)
                       for fc, m in CELLS] for d, runs in zip(D, calibrations)])
 
 
-def twenty_run_ratios(study, design, measured, gauges):
+def twenty_run_ratios(study, model, measured, gauges):
     """Aggregate ratio over the runs outside each of the 30 calibrations on 20 runs: [draw, (fc, m)]."""
-    return calibration_ratios(study, design, measured, gauges, twenty_run_draws(study.payload))
+    return calibration_ratios(study, model, measured, gauges, twenty_run_draws(study.payload))
 
 
-def test_budget_twenty_run_median(study, design, measured):
+def test_budget_twenty_run_median(study, statics, measured):
     """Calibration budget, K = 20: median ratio 0.97 / 0.97 / 0.92 / 0.96 at (fc, m) =
     (2, 3), (2, 5), (5, 3), (5, 5), with every draw within +-20%."""
-    r = twenty_run_ratios(study, design, measured, slice(None))
+    r = twenty_run_ratios(study, statics, measured, slice(None))
     assert np.all(np.abs(np.median(r, 0) - [0.97, 0.97, 0.92, 0.96]) < 0.005)
     assert np.allclose(np.mean((r >= 0.8) & (r <= 1.2), 0), [1.0, 1.0, 1.0, 1.0])
 
 
-def test_budget_spread_ten_runs_converges(study, design, measured):
+def test_budget_spread_ten_runs_converges(study, statics, measured):
     """Calibration budget, K = 10 (about 44 min): the four-gauge ratio converges in all four (fc, m)
     cells; at m = 5, 28 of 30 draws lie within +-20 % at fc 2 Hz and 27 of 30, the least that converges, at fc 5 Hz."""
     draws = [runs for K, runs in budget_draws(study.payload) if K == 10]
-    r = calibration_ratios(study, design, measured, slice(None), draws)
+    r = calibration_ratios(study, statics, measured, slice(None), draws)
     assert [converged(r[:, c]) for c in range(len(CELLS))] == [True, True, True, True]
     assert np.allclose(np.mean((r >= 0.8) & (r <= 1.2), 0), [1.0, 28 / 30, 1.0, 27 / 30])
 
@@ -105,25 +110,25 @@ def test_budget_spread_ten_runs_converges(study, design, measured):
 def test_sensor_set_lift_median(study, measured, sensor_set, median_m3, median_m5, converges):
     """Sensor sets: lift-boom aggregate over the 30 calibrations on 20 runs, fc 5 Hz, m = 3 and 5, and whether it converges
     at both m."""
-    design = make_design(map_inputs(study.runs, sensor_set), study.strain)
-    r = twenty_run_ratios(study, design, measured, LIFT_GAUGES)
+    model = statics_model([SENSOR_SETS[sensor_set](r.signals) for r in study.runs], study.strain)
+    r = twenty_run_ratios(study, model, measured, LIFT_GAUGES)
     assert abs(np.median(r[:, 2]) - median_m3) < 0.005
     assert abs(np.median(r[:, 3]) - median_m5) < 0.005
     assert (converged(r[:, 2]) and converged(r[:, 3])) == converges
 
 
 @pytest.mark.parametrize("seed, within_m5, rate", [(404, [29 / 30, 0.98], 0.99225), (505, [0.96, 74 / 75], 0.95455)])
-def test_fresh_draws_twenty_runs(study, design, measured, seed, within_m5, rate):
+def test_fresh_draws_twenty_runs(study, statics, measured, seed, within_m5, rate):
     """Fresh spread draws of 20 runs (about 95 min), 150 per seed: the shares within +-20 % at m = 5 (fc 2, fc 5) and
     how often 30 of the 150 draws meet the criterion in all four cells, the robustness behind the 20-run budget."""
     draws = fresh_spread_draws(study.payload, seed, 20, DRAWS)
-    r = calibration_ratios(study, design, measured, slice(None), draws)
+    r = calibration_ratios(study, statics, measured, slice(None), draws)
     assert np.allclose(np.mean((r >= 0.8) & (r <= 1.2), 0)[[1, 3]], within_m5)
     assert pass_rate(r) == rate
 
 
 def test_same_pose_force_ratio(study):
-    """results/strain/force_ratio.csv: against the 180 kg runs in the same pose, the net lift force of 528,587 of the
+    """results/data/force_ratio.csv: against the 180 kg runs in the same pose, the net lift force of 528,587 of the
     534,044 samples of 278 kg has median 1.244 and p10-p90 1.130-1.356; the 180 kg runs against themselves have median
     1."""
     ratios = same_pose_force_ratio(study.runs)
@@ -156,15 +161,15 @@ def test_pose_bandwidth_below_the_inclinometer_cutoff(study):
 
 def test_run6_vibration_passed_by_the_inclinometer_low_pass(study):
     """Run 6's booms oscillate at 1.61 Hz, where the 2 Hz inclinometer low-pass keeps 71 % of the amplitude."""
-    V = run6_vibration(study.runs)
+    V = run6_vibration(study.runs[study.run6])
     assert np.allclose(V.frequency, 1.606, rtol=0, atol=0.03)
     assert np.allclose(V.amplitude_passed, 0.708, rtol=0, atol=0.002)
 
-def test_pressure_direction_within_the_training_range(study):
-    """results/strain/pressure_direction_coverage.csv: the share of held-out samples whose pressure direction p/|p|
+def test_pressure_composition_within_the_training_range(study):
+    """results/sequence/pressure_composition_coverage.csv: the share of held-out samples whose pressure composition p/|p|
     leaves the 0.5-99.5 % range of the other payloads in any component is 4.93 % for 278 kg and 4.61-5.73 % for the
     other payloads, against 10.6 % for run 6."""
-    C = coverage_table(study.runs).set_index("held").outside_q005_q995
+    C = coverage_table(study).set_index("held").outside_q005_q995
     assert np.isclose(C["278 kg"], 0.0493, rtol=0, atol=5e-5)
     assert np.allclose([C[["95 kg", "148 kg", "180 kg"]].min(), C[["95 kg", "148 kg", "180 kg"]].max()],
                        [0.0461, 0.0573], rtol=0, atol=5e-5)
