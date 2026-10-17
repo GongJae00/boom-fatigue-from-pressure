@@ -3,8 +3,8 @@
 Variants of the direct outputs and statics heads (sequence.models.DIRECT, HEADS), each with one setting changed:
 - `_steps30k`: 30,000 training steps instead of 10,000. The windows of the first 10,000 steps are those of the reported
   run, so the run continues the reported one and its checkpoint is the best of a superset of the reported checkpoints.
-- `_width128`: twice the width at 10,000 steps: 128 channels, with the Transformer's feed-forward 256, the Mamba-2 and
-  LTI SSM mixers' inner width 256, and 128 LSTM units per direction.
+- `_width128`: twice the width at 10,000 steps: 128 LSTM units per direction, 128 channels elsewhere, with the
+  Transformer's feed-forward 256 and the LTI SSM and Mamba-2 mixers' inner width 256.
 The direct outputs get both variants on the three folds; the statics heads get 30,000 steps on the 278 kg fold only,
 so the in-range gate does not apply to them. `_width128_steps30k`, both changes at once on the 278 kg fold, is post
 hoc: it checks the wide fits, whose best checkpoints came at the end of their 10,000 steps, with longer training.

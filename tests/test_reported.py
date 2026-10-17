@@ -58,7 +58,8 @@ def test_held_out_payload_ratio(study, statics, measured):
     per_gauge = pd.DataFrame(gauge_ratio_table(D_pred, measured, study.mode))
     lift = per_gauge.gauge.isin(["g1", "g4", "g5"])
     assert np.allclose([per_gauge[lift].ratio.min(), per_gauge[lift].ratio.max()], [0.9086, 1.0650], rtol=0, atol=5e-5)
-    assert np.allclose([per_gauge[~lift].ratio.min(), per_gauge[~lift].ratio.max()], [0.8209, 1.3246], rtol=0, atol=5e-5)
+    assert np.allclose([per_gauge[~lift].ratio.min(), per_gauge[~lift].ratio.max()], [0.8209, 1.3246],
+                       rtol=0, atol=5e-5)
     lift_share = per_gauge[lift & (per_gauge["mode"] == "step")].groupby(["fc", "m"]).damage_share.sum()
     assert np.allclose([lift_share.min(), lift_share.max()], [0.9754, 0.9975], rtol=0, atol=5e-5)
 
@@ -108,8 +109,8 @@ def test_budget_spread_ten_runs_converges(study, statics, measured):
     ("pressures_pose", 0.92, 0.96, True),
 ])
 def test_sensor_set_lift_median(study, measured, sensor_set, median_m3, median_m5, converges):
-    """Sensor sets: lift-boom aggregate over the 30 calibrations on 20 runs, fc 5 Hz, m = 3 and 5, and whether it converges
-    at both m."""
+    """Sensor sets: lift-boom aggregate over the 30 calibrations on 20 runs, fc 5 Hz, m = 3 and 5, and whether it
+    converges at both m."""
     model = statics_model([SENSOR_SETS[sensor_set](r.signals) for r in study.runs], study.strain)
     r = twenty_run_ratios(study, model, measured, LIFT_GAUGES)
     assert abs(np.median(r[:, 2]) - median_m3) < 0.005
@@ -158,18 +159,21 @@ def test_pose_bandwidth_below_the_inclinometer_cutoff(study):
     assert (B < 2.0).all()
 
 
-
 def test_run6_vibration_passed_by_the_inclinometer_low_pass(study):
     """Run 6's booms oscillate at 1.61 Hz, where the 2 Hz inclinometer low-pass keeps 71 % of the amplitude."""
     V = run6_vibration(study.runs[study.run6])
     assert np.allclose(V.frequency, 1.606, rtol=0, atol=0.03)
     assert np.allclose(V.amplitude_passed, 0.708, rtol=0, atol=0.002)
 
+
 def test_pressure_composition_within_the_training_range(study):
-    """results/sequence/pressure_composition_coverage.csv: the share of held-out samples whose pressure composition p/|p|
-    leaves the 0.5-99.5 % range of the other payloads in any component is 4.93 % for 278 kg and 4.61-5.73 % for the
-    other payloads, against 10.6 % for run 6."""
-    C = coverage_table(study).set_index("held").outside_q005_q995
+    """results/sequence/pressure_composition_coverage.csv: one of the 534,044 samples of 278 kg has its pressure
+    composition p/|p| outside the range of the other payloads in some component. The share outside their 0.5-99.5 %
+    range is 4.93 % for 278 kg and 4.61-5.73 % for the other payloads, against 10.6 % for run 6."""
+    coverage = coverage_table(study).set_index("held")
+    heavy = coverage.loc["278 kg"]
+    assert heavy.held_samples == 534044 and round(heavy.outside_min_max * heavy.held_samples) == 1
+    C = coverage.outside_q005_q995
     assert np.isclose(C["278 kg"], 0.0493, rtol=0, atol=5e-5)
     assert np.allclose([C[["95 kg", "148 kg", "180 kg"]].min(), C[["95 kg", "148 kg", "180 kg"]].max()],
                        [0.0461, 0.0573], rtol=0, atol=5e-5)

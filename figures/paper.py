@@ -82,7 +82,7 @@ OUTPUT_LABELS = (((0.9395, 0.50, "right"), (0.9395, 0.80, "right"), (0.9066, 1.0
 CONTROL = "transformer_bounded_magnitude_head"
 # Output of each direct model at a fixed pose, read from the architecture (sequence/networks.py): the LSTM reads out a
 # bounded hidden state; the ReLU TCN, residual but without normalization, is piecewise linear in its input; the
-# Transformer, Mamba-2 and LTI SSM blocks keep a residual path linear in the input beside branches that read the
+# Transformer, LTI SSM and Mamba-2 blocks keep a residual path linear in the input beside branches that read the
 # normalized input.
 OUTPUT_FORM = {
     "M0": "Linear in pressure",

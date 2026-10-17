@@ -1,5 +1,6 @@
-"""The sequence networks: a patch Transformer encoder, a two-layer bidirectional LSTM, a bidirectional Mamba-2 network
-with and without selection (an LTI state-space model), and a ReLU dilated convolution network (TCN).
+"""The sequence networks: a two-layer bidirectional LSTM, a ReLU dilated convolution network (TCN), a patch
+Transformer encoder, and a bidirectional Mamba-2 network, run without selection as the LTI state-space model (LTI SSM)
+and with selection as Mamba-2.
 
 Each maps a batch of windows [batch, window, channels] to [batch, window, outputs]. A whole run is predicted from
 overlapping windows (`windowed`).

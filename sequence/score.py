@@ -14,7 +14,8 @@ train on (validation runs excluded), so each of its rows compares like with like
 
 Criteria: the in-range gate requires the seed-median R2_lift on the 95 and on the 180 kg fold to reach the statics
 model's minus GATE_MARGIN. A held-out damage ratio within ALLOWANCE_BAND counts as an accurate damage estimate; the band
-was fixed after the LSTM and Transformer heads' results and before the Mamba-2, LTI SSM and ReLU TCN heads were trained.
+was fixed after the LSTM and Transformer heads' results and before the ReLU TCN, LTI SSM and Mamba-2 heads were
+trained.
 
 Run as `SEQUENCE_MODELS_DIR=... python -m sequence.score`.
 """

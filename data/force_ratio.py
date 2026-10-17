@@ -5,9 +5,9 @@ data.crane.pose_bin.
 
 force ratio   The net lift-cylinder force of each sample (data.crane.lift_force) over the median force of the 180 kg
               samples in the same pose bin; 180 kg is the payload the pressure-scaling sweep scales
-              (sequence/scaling.py). A bin gives ratios only when the 180 kg runs hold at least REFERENCE_SAMPLES samples
-              in it (about 1 s) and their median force exceeds MIN_FORCE in magnitude, so that the reference is neither
-              a passing sample nor a near-zero divisor. Quantiles per payload.
+              (sequence/scaling.py). A bin gives ratios only when the 180 kg runs hold at least REFERENCE_SAMPLES
+              samples in it (about 1 s) and their median force exceeds MIN_FORCE in magnitude, so that the reference is
+              neither a passing sample nor a near-zero divisor. Quantiles per payload.
 envelope      Per held-out payload and quantity (net lift force and the four chamber pressures), the share of its
               samples above the largest value the other payloads reach in the same pose bin, among bins where those
               hold at least REFERENCE_SAMPLES samples; samples in other bins count as not covered.

@@ -60,7 +60,8 @@ def test_swing_the_gyro_confirms_is_kept(channel):
     _, glitch_departure, agreement = GLITCH_RULE[channel]
     t = np.arange(int(20 * SAMPLE_RATE)) / SAMPLE_RATE
     s = np.clip(t - 8, 0, 1)
-    angle = -30 + 40 * (3 * s ** 2 - 2 * s ** 3) + 4 * np.sin(2 * np.pi * 1.6 * (t - 9)) * np.exp(-(t - 9) / 2) * (t > 9)
+    oscillation = 4 * np.sin(2 * np.pi * 1.6 * (t - 9)) * np.exp(-(t - 9) / 2) * (t > 9)
+    angle = -30 + 40 * (3 * s ** 2 - 2 * s ** 3) + oscillation
     rate = np.gradient(angle, 1 / SAMPLE_RATE)
     x = angle - 0.45 * rate + np.random.default_rng(6).normal(0, 1, len(t))
     assert np.array_equal(despike(x, (rate - 0.37) / 1.09, glitch_departure, agreement), x)
@@ -78,9 +79,8 @@ def test_wrap_through_180_is_preserved(channel):
 
 
 def test_run67_burst_is_removed(study):
-    """Run 67 (110825-1600) holds a six-sample Incl2 burst at 12844-12849 whose first jump exceeds 180 deg; a
-    3-sample median turns it into a full turn (334 deg in one sample). With the gyro despike its boom angle moves
-    less than 30 deg per sample (at most 4.9 deg)."""
+    """Run 67 (110825-1600) holds a six-sample Incl2 burst at 12844-12849 whose first jump exceeds 180 deg. After the
+    despike against the jib gyro, its boom angle moves less than 30 deg per sample (at most 4.9 deg)."""
     run = study.runs[67]
     assert run.name.startswith("110825-1600")
     assert np.abs(wrap(np.diff(run.signals["Incl2[deg]"]))).max() < 30

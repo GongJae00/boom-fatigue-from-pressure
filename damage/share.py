@@ -32,15 +32,17 @@ def damage_share_table(D_meas, study):
     payload, mode, names = study.payload, study.mode, [r.name for r in study.runs]
     supply = np.array([supply_pressure(name) for name in names])
     run6 = np.arange(len(names)) == study.run6
-    named = (("278 kg", "two largest step runs", payload == 278, np.isin(np.arange(len(mode)), largest_runs(D_meas, mode))),
+    largest = np.isin(np.arange(len(mode)), largest_runs(D_meas, mode))
+    named = (("278 kg", "two largest step runs", payload == 278, largest),
              ("278 kg", "step runs at 100 bar or more", payload == 278, (mode == "step") & (supply >= 100)),
              ("180 kg", "run 6", payload == 180, run6))
     rows = []
     for payload_runs, runs_named, of_payload, selected in named:
         for fc, m in CELLS:
             k, j = CUTOFFS.index(fc), EXPONENTS.index(m)
-            rows.append(dict(payload=payload_runs, runs=runs_named, count=int((of_payload & selected).sum()), fc=fc, m=m,
-                             share=D_meas[of_payload & selected][..., k, j].sum() / D_meas[of_payload][..., k, j].sum()))
+            share = D_meas[of_payload & selected][..., k, j].sum() / D_meas[of_payload][..., k, j].sum()
+            rows.append(dict(payload=payload_runs, runs=runs_named, count=int((of_payload & selected).sum()),
+                             fc=fc, m=m, share=share))
     return rows
 
 

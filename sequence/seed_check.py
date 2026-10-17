@@ -4,8 +4,8 @@ seeds 20-24.
 The tables report seeds 20-22, and the magnitude-input control (MagnitudeHead: the head with |p_i| added to its
 network's context) only for the Transformer. Here the head and the control of each of the five backbones are trained
 with seeds 20-24 on the 278 kg fold and scored as in sequence.score, with the statics model of each seed beside them.
-The control is bounded as the head of its backbone, so only the LSTM pair is unbounded. The heads and the Transformer
-and LSTM controls at seeds 20-22 are the models of sequence.train; the other fits are trained here.
+The control is bounded as the head of its backbone, so only the LSTM pair is unbounded. The heads and the LSTM and
+Transformer controls at seeds 20-22 are the models of sequence.train; the other fits are trained here.
 
 Run as `SEQUENCE_MODELS_DIR=... python -m sequence.seed_check train` on a CUDA GPU, then `... score`.
 """

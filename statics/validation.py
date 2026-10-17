@@ -46,18 +46,19 @@ def payload_ratio_table(D_pred, D_meas, payload):
 
 
 def without_largest_runs_table(D_pred, D_meas, mode, payload, names):
-    """Four-gauge ratio over the step runs and over the 278 kg runs, with all runs and without largest_runs, per (fc, m),
-    as rows; each row names the runs left out and their share of the step-run measured damage at that (fc, m)."""
+    """Four-gauge ratio over the step runs and over the 278 kg runs, with all runs and without largest_runs, per
+    (fc, m), as rows; each row names the runs left out and their share of the step-run measured damage at that
+    (fc, m)."""
     left_out = largest_runs(D_meas, mode)
     kept = ~np.isin(np.arange(len(mode)), left_out)
     rows = []
     for runs_set, runs in (("step", mode == "step"), ("278 kg", payload == 278)):
         for fc, m in CELLS:
             k, j = CUTOFFS.index(fc), EXPONENTS.index(m)
+            left_out_share = D_meas[left_out][..., k, j].sum() / D_meas[mode == "step"][..., k, j].sum()
             rows.append(dict(runs=runs_set, fc=fc, m=m, ratio=ratio(D_pred, D_meas, runs, slice(None), fc, m),
                              ratio_without=ratio(D_pred, D_meas, runs & kept, slice(None), fc, m),
-                             left_out=" ".join(names[i] for i in left_out),
-                             left_out_share=D_meas[left_out][..., k, j].sum() / D_meas[mode == "step"][..., k, j].sum()))
+                             left_out=" ".join(names[i] for i in left_out), left_out_share=left_out_share))
     return rows
 
 
@@ -82,15 +83,17 @@ def per_run_ratio_table(D_pred, D_meas):
     for fc, m in CELLS:
         k, j = CUTOFFS.index(fc), EXPONENTS.index(m)
         per_run = D_pred[..., k, j].sum(1) / D_meas[..., k, j].sum(1)
-        rows.append(dict(fc=fc, m=m, median=np.median(per_run), within_20pct=np.mean((per_run >= 0.8) & (per_run <= 1.2))))
+        within = (per_run >= 0.8) & (per_run <= 1.2)
+        rows.append(dict(fc=fc, m=m, median=np.median(per_run), within_20pct=np.mean(within)))
     return rows
 
 
 def run_damage(runs, measured, predicted):
-    """One row per run, gauge and (fc, m): the run's design fields, its measured damage and its held-out predicted
-    damage."""
-    return pd.DataFrame([dict(run=i, name=r.name, payload=r.payload, mode=r.mode, supply_pressure=supply_pressure(r.name),
-                              gauge=gauge, fc=fc, m=m, D_meas=measured[i, g, CUTOFFS.index(fc), EXPONENTS.index(m)],
+    """One row per run, gauge and (fc, m): the run's name, payload, run type and supply pressure, its measured damage
+    and its held-out predicted damage."""
+    return pd.DataFrame([dict(run=i, name=r.name, payload=r.payload, mode=r.mode,
+                              supply_pressure=supply_pressure(r.name), gauge=gauge, fc=fc, m=m,
+                              D_meas=measured[i, g, CUTOFFS.index(fc), EXPONENTS.index(m)],
                               D_pred=predicted[i, g, CUTOFFS.index(fc), EXPONENTS.index(m)])
                          for i, r in enumerate(runs) for g, gauge in enumerate(GAUGE_NAMES) for fc, m in CELLS])
 

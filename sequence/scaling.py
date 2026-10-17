@@ -12,8 +12,8 @@ same-pose lift force of 278 kg relative to 180 kg (data/force_ratio.py), against
   the pressures.
 - damage gain: [D(y_s) / D(y_1)] / [D(statics_s) / D(statics_1)], D summed over the runs and lift gauges at fc 5 Hz,
   m = 3 and 5: 1 when the model's damage grows like the statics model's.
-- Transformer: the strain gains of its linear path and of its branches (networks.py), which sum to g.
 - LSTM: the share of top-layer hidden outputs with |h| > 0.9, where tanh saturates (non-overlapping windows).
+- Transformer: the strain gains of its linear path and of its branches (networks.py), which sum to g.
 For each direct output, the share of its 278 kg lift-boom deficit that the sweep explains is
 (1 - damage gain at s = SCALE) / (1 - 278 kg lift ratio / the statics model's), per m, from seed medians of the stored
 sweep and results/sequence/ratio.csv, on the reported sweep and on the first one, which allowed run 6.
