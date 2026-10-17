@@ -2,18 +2,17 @@
 path reads.
 
 Every model reads the raw channels x [n, 6] of a run, the four chamber pressures p = (PA1, PB1, PA2, PB2) in bar
-followed by the two boom angles in degrees, and predicts the reference strain of gauges 1, 2, 4, 5 standardised with the
-training runs' mean and sd. No payload is read. The output paths:
+followed by the two boom angles in degrees, and predicts the reference strain of gauges 1, 2, 4, 5 standardised with
+the training runs' mean and sd. No payload is read. The output paths:
 
 - `Direct`: the network maps the six standardised channels to the strain.
 - `StaticsHead`: y_j = sum_i (p_i / s_i) G_ij(c) + H_j(c), with s_i the training sd of pressure i. The network reads
-  only a scale-free context c (boom angles and pressure direction p/|p|) and outputs the coefficients G (`gains` in
-  the code) and the pose term H.
-  At fixed pose and pressure direction the output is therefore affine in the pressure magnitude, the form of M0 and
-  of a static boom. The bounded head limits each coefficient to G = a + b tanh(o), with a, b learned per pressure and
-  gauge.
-- `MagnitudeHead`, the magnitude-input control: the head, with |p_i| added to the gains' context, so the output is no
-  longer affine in the pressure magnitude.
+  only a context c that scaling the pressures leaves unchanged, the boom angles and the pressure composition p/|p|,
+  and outputs the coefficients G and the pose term H. At a fixed pose and pressure composition the output is therefore
+  affine in the pressure magnitude, the form of the statics model. The bounded head limits each coefficient to
+  G = a + b tanh(o), with a and b (gain_centre, gain_scale) learned per pressure and gauge.
+- `MagnitudeHead`, the magnitude-input control: the head with |p_i| added to the context, so the output is no longer
+  affine in the pressure magnitude.
 
 The training statistics are buffers set by `standardise_on`, so a stored state dict holds the whole model.
 """
@@ -105,7 +104,7 @@ class StaticsHead(SequenceModel):
 
     @staticmethod
     def context(x):
-        """Boom angles and pressure direction p/|p|: unchanged when the pressures are scaled."""
+        """Boom angles and pressure composition p/|p|: unchanged when the pressures are scaled."""
         return np.c_[x[:, 4:], x[:, :4] / np.linalg.norm(x[:, :4], axis=1, keepdims=True)]
 
     def standardise_on(self, channels, strain):
@@ -120,13 +119,19 @@ class StaticsHead(SequenceModel):
         context = (self.context(x) - self.context_mean.numpy()) / self.context_sd.numpy()
         return np.c_[context, x[:, :4] / self.pressure_sd.numpy()]
 
-    def forward(self, inputs):
-        out = self.network(inputs[..., :self.context_channels])
-        gains = out[..., :16].reshape(*out.shape[:-1], 4, 4)  # [..., pressure, gauge]
+    def coefficients(self, context):
+        """The coefficients G [..., pressure, gauge] and the pose term H [..., gauge] the network outputs from the
+        standardised context."""
+        out = self.network(context)
+        G = out[..., :16].reshape(*out.shape[:-1], 4, 4)
         if self.bounded:
-            gains = self.gain_centre + self.gain_scale * torch.tanh(gains)
+            G = self.gain_centre + self.gain_scale * torch.tanh(G)
+        return G, out[..., 16:]
+
+    def forward(self, inputs):
+        G, H = self.coefficients(inputs[..., :self.context_channels])
         pressures = inputs[..., self.context_channels:]
-        return (pressures[..., :, None] * gains).sum(-2) + out[..., 16:]
+        return (pressures[..., :, None] * G).sum(-2) + H
 
 
 class MagnitudeHead(StaticsHead):
@@ -138,6 +143,7 @@ class MagnitudeHead(StaticsHead):
         return np.c_[StaticsHead.context(x), np.abs(x[:, :4])]
 
 
+# Every model sequence.train trains, seeds 20-22 on the three folds.
 MODELS = {
     "transformer": partial(Direct, "transformer"),
     "lstm": partial(Direct, "lstm"),
@@ -152,8 +158,10 @@ MODELS = {
     "relu_tcn": partial(Direct, "relu_tcn"),
     "relu_tcn_bounded_head": partial(StaticsHead, "relu_tcn", bounded=True),
 }
-# The direct output of each backbone, in the order of MODELS.
+# The direct output and the statics head of each backbone, in the order of MODELS.
 DIRECT = ["transformer", "lstm", "mamba2", "lti_ssm", "relu_tcn"]
-# The models the tables report, in the order of MODELS. The LSTM magnitude-input head is trained with the others but
-# reported only in the five-seed check (sequence/seed_check.py).
+HEADS = ["transformer_bounded_head", "lstm_head", "mamba2_bounded_head", "lti_ssm_bounded_head",
+         "relu_tcn_bounded_head"]
+# The models the tables report, in the order of MODELS: the direct outputs, the heads and the Transformer's
+# magnitude-input control. The LSTM's control enters only the five-seed check (sequence/seed_check.py).
 TABLE_MODELS = [name for name in MODELS if name != "lstm_magnitude_head"]

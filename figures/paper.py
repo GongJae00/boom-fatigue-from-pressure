@@ -33,19 +33,19 @@ and "^" to the one above, as for the output form the Transformer, LTI SSM and Ma
 import sys
 from pathlib import Path
 
-import matplotlib
-matplotlib.use("Agg")
 import matplotlib.pyplot as plt
+import numpy as np
+import pandas as pd
 from matplotlib.lines import Line2D
 from matplotlib.patches import FancyArrowPatch, FancyBboxPatch
 from matplotlib.transforms import offset_copy
-import numpy as np
-import pandas as pd
 
 from damage.miner import CELLS
-from sequence.table import ALLOWANCE_BAND, SCALE
 from data import crane
+from sequence.scaling import SCALE
+from sequence.score import ALLOWANCE_BAND
 
+plt.switch_backend("Agg")  # files only, no window
 ROOT = Path(__file__).resolve().parents[1]
 RESULTS, FIGS, TABLES = ROOT / "results", ROOT / "paper" / "figs", ROOT / "paper" / "tables"
 MM = 1 / 25.4
@@ -280,9 +280,9 @@ def validation():
     """Fig. 2 Accuracy and calibration effort of the statics model. (a) Four-gauge damage ratio with each payload held
     out of calibration, per payload and over all step or all trajectory runs; the band marks +-10 %, the dotted lines
     +-20 %. (b) Share of groups of 30 calibrations, each on K runs spread over three payloads, that meet the calibration
-    criterion (statics.calibration.converged: median within +-10 % and at least 90 % of the 30 within +-20 %, in all four
-    cells), picked from 150 fresh draws per K; the bar spans the two fresh draw sets (post hoc,
-    calibration.fresh_draws)."""
+    criterion (statics.calibration.converged: median within +-10 % and at least 90 % of the 30 within +-20 %, in all
+    four cells), picked from 150 fresh draws per K; the bar spans the two fresh draw sets (post hoc,
+    statics.fresh_draws)."""
     per_payload = pd.read_csv(RESULTS / "statics" / "ratio_payload.csv")
     per_mode = pd.read_csv(RESULTS / "statics" / "ratio.csv")
     pass_rate = pd.read_csv(RESULTS / "statics" / "fresh_draws_summary.csv")

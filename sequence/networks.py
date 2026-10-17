@@ -16,6 +16,7 @@ WINDOW = {"transformer": 512, "lstm": 256, "mamba2": 256, "lti_ssm": 256, "relu_
 PATCH = 16  # samples per Transformer token
 DILATIONS = (1, 2, 4, 8, 16, 1, 2, 4, 8, 16)  # TCN layers, kernel 3: receptive field 125 samples (2.2 s)
 CHUNK = 64  # samples per chunk of the state-space scan
+HEADDIM, STATE, KERNEL = 16, 16, 4  # Mamba-2 mixer: channels per head, state size, causal convolution width
 
 
 class PatchTransformer(nn.Module):
@@ -116,27 +117,28 @@ def state_space_scan(x, dt, A, B, C):
 class Mamba2Mixer(nn.Module):
     """One direction of the Mamba-2 mixer (Dao & Gu 2024; mamba_ssm/modules/mamba2.py with one group).
 
-    The input u [batch, time, 64] is projected to a gate z and the scanned signal x (128 channels, 8 heads of 16) and,
-    when selective, to B, C (state size 16) and the step dt of every head: these make the scan's input weights, read-out
-    and decay depend on the input. A causal depthwise convolution (kernel 4) and SiLU act on x, B and C. The scan's output
-    plus D x is multiplied by SiLU(z), RMS-normalised and projected back to 64 channels, so the mixer's output does not
-    grow with the amplitude of u.
+    The input u [batch, time, width] is projected to a gate z and the scanned signal x (2 x width channels, in heads of
+    HEADDIM) and, when selective, to B, C (state size STATE) and the step dt of every head: these make the scan's input
+    weights, read-out and decay depend on the input. A causal depthwise convolution (KERNEL samples) and SiLU act on x,
+    B and C. The scan's output plus D x is multiplied by SiLU(z), RMS-normalised and projected back to width channels,
+    so the mixer's output does not grow with the amplitude of u.
 
     With selective=False the mixer is the same with B, C and dt learned constants: the scan is linear and time-invariant
     in x, and since B and C then enter only through C . B, each head filters x with one exponential of time constant
     1 / (dt |A_h|). Initialisation as mamba_ssm: dt log-uniform in [0.001, 0.1], A_h uniform in [1, 16], D = 1.
     """
 
-    def __init__(self, width=64, selective=True, inner=128, headdim=16, state=16, kernel=4):
+    def __init__(self, width=64, selective=True):
         super().__init__()
-        heads = inner // headdim
-        convolved = inner + (2 * state if selective else 0)  # x, then B and C when selective
-        self.selective, self.inner, self.heads, self.state, self.convolved = selective, inner, heads, state, convolved
+        inner = 2 * width
+        heads = inner // HEADDIM
+        convolved = inner + (2 * STATE if selective else 0)  # x, then B and C when selective
+        self.selective, self.inner, self.heads, self.convolved = selective, inner, heads, convolved
         self.in_proj = nn.Linear(width, inner + convolved + (heads if selective else 0), bias=False)
-        self.conv = nn.Conv1d(convolved, convolved, kernel, groups=convolved, padding=kernel - 1)
+        self.conv = nn.Conv1d(convolved, convolved, KERNEL, groups=convolved, padding=KERNEL - 1)
         if not selective:
-            self.B = nn.Parameter(torch.randn(state) / state ** 0.25)
-            self.C = nn.Parameter(torch.randn(state) / state ** 0.25)
+            self.B = nn.Parameter(torch.randn(STATE) / STATE ** 0.25)
+            self.C = nn.Parameter(torch.randn(STATE) / STATE ** 0.25)
         dt = torch.exp(torch.rand(heads) * (np.log(0.1) - np.log(0.001)) + np.log(0.001))
         self.dt_bias = nn.Parameter(dt + torch.log(-torch.expm1(-dt)))  # softplus(dt_bias) = dt
         self.A_log = nn.Parameter(torch.log(torch.empty(heads).uniform_(1, 16)))
@@ -152,7 +154,7 @@ class Mamba2Mixer(nn.Module):
 
         x = xBC[..., :self.inner].reshape(batch, steps, self.heads, -1)
         if self.selective:
-            B, C = xBC[..., self.inner:self.inner + self.state], xBC[..., self.inner + self.state:]
+            B, C = xBC[..., self.inner:self.inner + STATE], xBC[..., self.inner + STATE:]
             dt = F.softplus(projected[..., -self.heads:] + self.dt_bias)
         else:
             B, C = self.B.expand(batch, steps, -1), self.C.expand(batch, steps, -1)
@@ -170,8 +172,8 @@ class BidirectionalMamba2Layer(nn.Module):
     def __init__(self, width, selective):
         super().__init__()
         self.norm = nn.RMSNorm(width, eps=1e-5)
-        self.forward_mixer = Mamba2Mixer(width, selective, inner=2 * width)
-        self.backward_mixer = Mamba2Mixer(width, selective, inner=2 * width)
+        self.forward_mixer = Mamba2Mixer(width, selective)
+        self.backward_mixer = Mamba2Mixer(width, selective)
 
     def forward(self, u):
         v = self.norm(u)
@@ -212,8 +214,8 @@ class DilatedTCN(nn.Module):
         return self.readout(u).transpose(1, 2)
 
 
-NETWORKS = {"transformer": PatchTransformer, "lstm": BiLSTM, "mamba2": Mamba2, "lti_ssm": partial(Mamba2, selective=False),
-            "relu_tcn": DilatedTCN}
+NETWORKS = {"transformer": PatchTransformer, "lstm": BiLSTM, "mamba2": Mamba2,
+            "lti_ssm": partial(Mamba2, selective=False), "relu_tcn": DilatedTCN}
 
 
 def windowed(predict, x, window):
@@ -227,7 +229,8 @@ def windowed(predict, x, window):
     starts = list(range(0, n - window + 1, window // 2))
     if starts[-1] != n - window:
         starts.append(n - window)
-    samples = torch.tensor(starts, device=x.device)[:, None] + torch.arange(window, device=x.device)  # sample indices [window, position]
+    # Sample indices [window, position within the window].
+    samples = torch.tensor(starts, device=x.device)[:, None] + torch.arange(window, device=x.device)
 
     with torch.no_grad():
         outputs = torch.cat([predict(x[samples[b:b + 256]]) for b in range(0, len(starts), 256)]).cpu().numpy()

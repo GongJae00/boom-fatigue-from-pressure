@@ -1,16 +1,15 @@
-"""The coefficients the statics heads output on run 6, where every head but the LSTM's over-predicts (post hoc).
+"""The statics heads on run 6 and on the other 180 kg runs (post hoc): every head but the LSTM's over-predicts the
+damage of run 6, and the 180 kg ratio without run 6 shows whether the over-prediction is that run's alone.
 
-A statics head outputs gains G(t) [4 pressures x 4 gauges] and a pose term H(t) and forms the strain as
-sum_i p_i / sd_i G_i(t) + H(t) (sequence.models.StaticsHead). On run 6, the 1.6 Hz oscillation of the 180 kg fold,
-every head but the LSTM's over-predicts the four-gauge m = 5 damage. For each head of the 180 kg fold and each seed
-this records, on run 6 and on the fold's other 180 kg runs:
+A statics head outputs coefficients G(t) [4 pressures x 4 gauges] and a pose term H(t) and forms the strain as
+sum_i p_i / sd_i G_i(t) + H(t) (sequence.models.StaticsHead). For each head of the 180 kg fold and each seed, G and H
+are averaged where the windows overlap and the strain is formed from them; its four-gauge m = 5 damage ratio at fc 5 Hz
+is taken on run 6 (run6_ratio_stored) and over the fold's other 180 kg runs (others_ratio_stored). run6_ratio_stored is
+the run6_all_m5 of sequence.score up to floating-point rounding, since there the strain is formed in float32 in each
+window and then averaged.
 
-  ratio_stored    the four-gauge m = 5 damage ratio at fc 5 Hz of the head as trained, the run6_all_m5 of sequence.ratio
-                  up to the order of float32 operations (here the bound is applied per window before averaging)
-
-    SEQUENCE_MODELS_DIR=... python -m sequence.head_coefficients
-
-writes results/sequence/head_coefficients.csv. Runs on a CUDA GPU with the training's deterministic float32 kernels.
+Run as `SEQUENCE_MODELS_DIR=... python -m sequence.head_coefficients` on a CUDA GPU, with the training's deterministic
+float32 kernels.
 """
 from multiprocessing import get_context
 from pathlib import Path
@@ -20,37 +19,34 @@ import pandas as pd
 import torch
 
 from damage.miner import CUTOFFS, damage_table, measured_damage
-from data.runs import RUN6
 from data.study import WORKERS, load_study
-from sequence.models import MODELS, channel_fingerprint, channels
+from sequence.models import HEADS, MODELS, channel_fingerprint, channels
 from sequence.networks import windowed
 from sequence.train import SEEDS, deterministic_cuda, stored_state
 
 RESULTS = Path(__file__).resolve().parents[1] / "results" / "sequence"
-HEADS = ["lstm_head", "transformer_bounded_head", "mamba2_bounded_head", "lti_ssm_bounded_head", "relu_tcn_bounded_head"]
 FOLD = 180
+ROWS = sorted(HEADS, key=lambda head: head != "lstm_head")  # row order of the results: the LSTM head, then HEADS
 
 
-def coefficients(model, inputs, device):
-    """(pressures / sd [n, 4], gains [n, 4, 4], pose term [n, 4]) of a run from its network inputs, in the model's
-    standardised strain units; the gains are bounded per window as in StaticsHead.forward before windows are averaged."""
+def window_averaged_coefficients(model, inputs, device):
+    """(pressures / sd [n, 4], G [n, 4, 4], H [n, 4]) of a run from its network inputs, in the model's standardised
+    strain units: the coefficients and pose term of each window (StaticsHead.coefficients), averaged where windows
+    overlap."""
     x = torch.tensor(inputs, dtype=torch.float32, device=device)
     k = model.context_channels
 
     def head_outputs(window):
-        out = model.network(window[..., :k])
-        if model.bounded:
-            gains = model.gain_centre + model.gain_scale * torch.tanh(out[..., :16].reshape(*out.shape[:-1], 4, 4))
-            out = torch.cat([gains.reshape(*out.shape[:-1], 16), out[..., 16:]], -1)
-        return out
+        G, H = model.coefficients(window[..., :k])
+        return torch.cat([G.reshape(*H.shape[:-1], 16), H], -1)
 
     with torch.no_grad():
         out = windowed(head_outputs, x, model.window)
     return inputs[:, k:], out[:, :16].reshape(-1, 4, 4), out[:, 16:]
 
 
-def strain(model, pressures, gains, pose_term):
-    standardised = (pressures[:, :, None] * gains).sum(1) + pose_term
+def strain(model, pressures, G, H):
+    standardised = (pressures[:, :, None] * G).sum(1) + H
     return standardised * model.strain_sd.cpu().numpy() + model.strain_mean.cpu().numpy()
 
 
@@ -66,26 +62,26 @@ def main():
     study = load_study(WORKERS)
     run_channels = [channels(r) for r in study.runs]
     fingerprint = channel_fingerprint(run_channels)
-    run6 = next(i for i, r in enumerate(study.runs) if r.name.startswith(RUN6))
+    run6 = study.run6
     others = [i for i in np.flatnonzero(study.payload == FOLD) if i != run6]
+    runs = [run6] + others
     D_meas = measured_damage(study.strain, WORKERS)
     pool = get_context("spawn").Pool(WORKERS)  # rainflow counting only; spawned, so no worker inherits CUDA
 
     rows = []
-    for name in HEADS:
+    for name in ROWS:
         for seed in SEEDS:
             model = MODELS[name]()
-            model.load_state_dict(stored_state(f"{name}_s{seed}_P{FOLD}", fingerprint))
+            model.load_state_dict(stored_state(name, seed, FOLD, fingerprint))
             model.eval()
-            inputs = {i: model.inputs(run_channels[i]) for i in [run6] + others}
+            inputs = {i: model.inputs(run_channels[i]) for i in runs}
             model.to(device)
-            coef = {i: coefficients(model, inputs[i], device) for i in [run6] + others}
+            coefficients = {i: window_averaged_coefficients(model, inputs[i], device) for i in runs}
 
-            runs = [run6] + others
-            D_stored = dict(zip(runs, pool.map(damage_table, [strain(model, *coef[i]) for i in runs])))
+            D = dict(zip(runs, pool.map(damage_table, [strain(model, *coefficients[i]) for i in runs])))
             rows.append(dict(model=name, seed=seed,
-                             run6_ratio_stored=damage_ratio([D_stored[run6]], [D_meas[run6]]),
-                             others_ratio_stored=damage_ratio([D_stored[i] for i in others], [D_meas[i] for i in others])))
+                             run6_ratio_stored=damage_ratio([D[run6]], [D_meas[run6]]),
+                             others_ratio_stored=damage_ratio([D[i] for i in others], [D_meas[i] for i in others])))
             print(rows[-1], flush=True)
     pool.close()
 

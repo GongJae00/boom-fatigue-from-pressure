@@ -1,27 +1,24 @@
-"""The backbone table: each backbone with a direct output and with the statics head, the 278 kg payload held out. It
-supplies the seed-median strain R^2 on the 95 and 180 kg folds in Table 2 and the in-range gate.
+"""The backbone table: the statics model and each backbone with a direct output and with the statics head, summarised
+over seeds 20-22 from results/sequence/ratio.csv and scaling.csv.
 
-Read from results/sequence/ratio.csv and scaling.csv; each value column summarises seeds 20-22.
-- In-range gate: the seed-median lift-boom strain R^2 (R2_lift) on the 95 kg and the 180 kg folds. A row passes when
-  both reach M0's seed median on the same fold minus GATE_MARGIN; a row that fails is reported but not interpreted.
-- 278 kg: the four-gauge damage ratio at fc 5 Hz, m = 3 and 5, of the 278 kg fold (mean, min, max), and whether
-  every seed at both m lies in ALLOWANCE_BAND, the allowance band, fixed after the LSTM and Transformer heads' results
-  and before the Mamba-2, LTI SSM and ReLU TCN heads were trained.
+- In-range gate: the seed-median lift-boom strain R^2 on the 95 and the 180 kg folds against the statics model's
+  (sequence.score.GATE_MARGIN).
+- 278 kg: the four-gauge damage ratio at fc 5 Hz, m = 3 and 5 (mean, min, max), and whether every seed at both m lies
+  in the allowance band (sequence.score.ALLOWANCE_BAND).
 - Run 6: the four-gauge m = 5 ratio of run 6 alone, from the 180 kg fold (min, max).
-- d5: the m = 5 damage gain of the pressure-scaling sweep at s = SCALE, the model's damage growth relative to M0's;
-  SCALE lies above 1.24, the median same-pose lift force of 278 kg relative to 180 kg (strain/force_ratio.py). 1 for
-  M0 by definition.
-Run as `python -m sequence.table` after sequence.ratio and sequence.scaling; writes
-results/sequence/table_backbones.csv.
+- d5: the m = 5 damage gain of the pressure-scaling sweep at s = SCALE (sequence.scaling), 1 for the statics model by
+  definition.
+
+Run after sequence.score and sequence.scaling.
 """
 from pathlib import Path
 
 import pandas as pd
 
+from sequence.scaling import SCALE
+from sequence.score import ALLOWANCE_BAND, GATE_MARGIN
+
 RESULTS = Path(__file__).resolve().parents[1] / "results" / "sequence"
-SCALE = 1.3
-GATE_MARGIN = 0.02
-ALLOWANCE_BAND = (0.85, 1.15)
 TABLE_ROWS = {  # model: (backbone, output path)
     "M0": ("Statics model", "statics"),
     "transformer": ("Transformer", "direct"),

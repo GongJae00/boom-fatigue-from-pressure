@@ -1,5 +1,6 @@
-"""The sequence stage: its validation draw, its scorer and M0 counterpart, the output form of the statics head and
-of the magnitude-input control, and the seeding of the networks' initial weights."""
+"""The sequence stage: its validation draw, its scorer and statics-model counterpart, the stored scores behind the
+reported numbers, the output form of the statics head and of the magnitude-input control, and the seeding of the
+networks' initial weights."""
 import os
 import subprocess
 import sys
@@ -13,14 +14,14 @@ import pytest
 from conftest import deviation_from_affine, untrained
 from damage.miner import damage_table
 from damage.ratio import ratio
-from data.runs import RUN6
-from sequence.models import MODELS
-from sequence.score import fold_row, m0_predictions, training_supply_runs
+from data.study import held_out
+from sequence.models import DIRECT, HEADS, MODELS
+from sequence.score import ALLOWANCE_BAND, fold_row, statics_predictions, training_supply_runs
 from sequence.scaling import deficit_explained, scaled, sweep_runs
-from sequence.seed_check import CONTROLS, HEADS
-from sequence.sensitivity import DIRECT, VARIANTS, summary, verdict
+from sequence.seed_check import CONTROLS
+from sequence.sensitivity import VARIANTS, summary, verdict
 from sequence.table import backbone_table
-from sequence.train import FOLDS, SEEDS, VALIDATION_RUNS, fold_runs, training_runs
+from sequence.train import FOLDS, SEEDS, VALIDATION_RUNS, training_runs
 
 ROOT = Path(__file__).resolve().parents[1]
 
@@ -30,7 +31,7 @@ def test_validation_draw_is_stratified_and_keeps_small_payloads_in_training(stud
     """Per seed: eight validation runs from the training pool, split over the payloads with at least three runs in the
     pool in proportion to their runs (within one run), none from a smaller payload (148 kg keeps both its runs in
     training); training and validation partition the pool."""
-    pool, held, _ = fold_runs(study.payload, fold)
+    pool = held_out(study.payload, fold)[0]
     counts = {P: int(np.sum(study.payload[pool] == P)) for P in set(study.payload[pool])}
     eligible = {P: n for P, n in counts.items() if n >= 3}
     for seed in SEEDS:
@@ -45,13 +46,13 @@ def test_validation_draw_is_stratified_and_keeps_small_payloads_in_training(stud
                 assert drawn == 0
 
 
-def test_m0_per_seed_is_fitted_on_the_training_runs_only(study, statics):
-    """M0's counterpart of each sequence model is fitted on that seed's training runs: changing the validation runs'
-    strain leaves its prediction unchanged, and it differs from M0 fitted on the whole pool."""
+def test_statics_model_per_seed_is_calibrated_on_the_training_runs_only(study, statics):
+    """The statics model beside each sequence model is calibrated on that seed's training runs: changing the validation
+    runs' strain leaves its prediction unchanged, and it differs from the model calibrated on the whole pool."""
     fold, seed = 278, 20
     training, validation = training_runs(study.payload, fold, seed)
-    held = fold_runs(study.payload, fold)[1][:3]
-    predicted = m0_predictions(study, statics, fold, seed)
+    held = held_out(study.payload, fold)[1][:3]
+    predicted = statics_predictions(study, statics, fold, seed)
     disturbed = replace(statics, sums=[dict(r, sy=2 * r["sy"], Szy=2 * r["Szy"]) if i in validation else r
                                        for i, r in enumerate(statics.sums)])
     refit = disturbed.calibrate(training)
@@ -61,16 +62,16 @@ def test_m0_per_seed_is_fitted_on_the_training_runs_only(study, statics):
         assert not np.allclose(predicted[i], statics.strain(i, whole_pool))
 
 
-def test_scorer_on_held_out_m0(study, statics, measured):
-    """M0 of the 180 kg fold, fitted on the training runs of seed 20, scores as its row of results/sequence/ratio.csv:
-    lift-boom R^2 0.901 and four-gauge damage ratio 0.901 (m = 3) and 0.927 (m = 5) at fc 5 Hz, 0.989 for run 6
-    alone. The tolerance holds with one BLAS thread, the condition under which the tests are run."""
+def test_scorer_on_the_held_out_statics_model(study, statics, measured):
+    """The statics model of the 180 kg fold, calibrated on the training runs of seed 20, scores as its row of
+    results/sequence/ratio.csv: lift-boom R^2 0.901 and four-gauge damage ratio 0.901 (m = 3) and 0.927 (m = 5) at
+    fc 5 Hz, 0.989 for run 6 alone. The tolerance holds with one BLAS thread, the condition under which the tests are
+    run."""
     held = np.flatnonzero(study.payload == 180).tolist()
-    run6 = next(i for i, r in enumerate(study.runs) if r.name.startswith(RUN6))
-    predicted = m0_predictions(study, statics, 180, 20)
+    predicted = statics_predictions(study, statics, 180, 20)
     D_pred = np.full(measured.shape, np.nan)
     D_pred[held] = [damage_table(predicted[i]) for i in held]
-    row = fold_row(study, measured, predicted, D_pred, held, run6, training_supply_runs(study, held))
+    row = fold_row(study, measured, predicted, D_pred, held)
     expected = dict(R2_lift=0.901146086481719, all_m3=0.9012045308084896, lift_m3=0.8984557227992697,
                     all_m5=0.9266852541286538, lift_m5=0.9259562085402903, run6_all_m5=0.9888279111506525,
                     all_m5_training_supply=0.9218566620705356)
@@ -81,20 +82,19 @@ def test_scorer_on_held_out_m0(study, statics, measured):
 def test_sweep_runs_leave_out_run6_unless_asked(study):
     """The reported pressure-scaling sweep draws its twelve 180 kg runs without run 6; the set fixed before the sweep
     draws from the same runs with run 6 allowed and contains it."""
-    run6 = next(i for i, r in enumerate(study.runs) if r.name.startswith(RUN6))
     reported, with_run6 = sweep_runs(study), sweep_runs(study, with_run6=True)
     assert len(reported) == len(with_run6) == 12
-    assert run6 not in reported and run6 in with_run6
+    assert study.run6 not in reported and study.run6 in with_run6
     assert all(study.payload[i] == 180 for i in reported + with_run6)
 
 
 def test_training_supply_runs_278kg(study, statics, measured):
     """On the 278 kg fold, 18 of the 33 held-out runs are step runs at 90 bar, a supply pressure of the training step
-    runs; the 13 step runs at 100-130 bar and the two trajectory runs are left out. M0 of seed 20 scores 1.002 over the
-    18 (results/sequence/ratio.csv, all_m5_training_supply)."""
+    runs; the 13 step runs at 100-130 bar and the two trajectory runs are left out. The statics model of seed 20 scores
+    1.002 over the 18 (results/sequence/ratio.csv, all_m5_training_supply)."""
     held = np.flatnonzero(study.payload == 278).tolist()
     supply_runs = training_supply_runs(study, held)
-    predicted = m0_predictions(study, statics, 278, 20)
+    predicted = statics_predictions(study, statics, 278, 20)
     D_pred = np.full(measured.shape, np.nan)
     D_pred[supply_runs] = [damage_table(predicted[i]) for i in supply_runs]
     assert len(supply_runs) == 18
@@ -102,9 +102,9 @@ def test_training_supply_runs_278kg(study, statics, measured):
 
 
 def test_backbone_table_from_stored_scores():
-    """The backbone table from results/sequence/: every row passes the in-range gate (M0's seed-median lift R^2 on the
-    95 and 180 kg folds, 0.917 and 0.893, minus 0.02); the LSTM head's 278 kg four-gauge m = 5 ratio spans 0.919-0.967
-    over seeds; M0's d5 is 1."""
+    """The backbone table from results/sequence/: every row passes the in-range gate (the statics model's seed-median
+    lift R^2 on the 95 and 180 kg folds, 0.917 and 0.893, minus 0.02); the LSTM head's 278 kg four-gauge m = 5 ratio
+    spans 0.919-0.967 over seeds; the statics model's d5 is 1."""
     T = backbone_table().set_index("model")
     assert T.in_range_gate.all()
     assert np.allclose(T.loc["lstm_head", ["ratio_278kg_m5_min", "ratio_278kg_m5_max"]].astype(float),
@@ -126,7 +126,7 @@ def test_default_width_keeps_the_reported_sizes():
     """Every model of the backbone table has, at the default width, the parameter count of its reported fits; each
     direct model's width-128 variant of sequence.sensitivity is larger."""
     assert {name: size(MODELS[name]()) for name in REPORTED_SIZES} == REPORTED_SIZES
-    assert all(size(VARIANTS[f"{m}_width128"][2]()) > 2 * REPORTED_SIZES[m] for m in DIRECT)
+    assert all(size(VARIANTS[f"{m}_width128"].make_model()) > 2 * REPORTED_SIZES[m] for m in DIRECT)
 
 
 def test_sensitivity_verdict():
@@ -155,7 +155,8 @@ def test_sensitivity_table_from_stored_scores():
     assert (direct.verdict == "under-predicts").all() and np.isclose(direct.ratio_278kg_m5_max.max(), 0.773, atol=5e-4)
     posthoc = T[T.variant == "width128_steps30k"]
     assert posthoc.reported.tolist() == DIRECT and posthoc.in_range_gate.isna().all()
-    assert (posthoc.verdict == "under-predicts").all() and np.isclose(posthoc.ratio_278kg_m5_max.max(), 0.737, atol=5e-4)
+    assert (posthoc.verdict == "under-predicts").all()
+    assert np.isclose(posthoc.ratio_278kg_m5_max.max(), 0.737, atol=5e-4)
     heads = T[~T.reported.isin(DIRECT)]
     assert heads.verdict.to_dict() == {f"{m}_steps30k": "partial" if m == "relu_tcn_bounded_head" else "recovers"
                                        for m in heads.reported}
@@ -168,13 +169,31 @@ def test_heads_match_or_beat_the_statics_model_strain_on_278kg():
     0.026-0.843."""
     ratio = pd.read_csv(ROOT / "results" / "sequence" / "ratio.csv")
     heavy = ratio[ratio.fold == 278].set_index(["model", "seed"]).R2_lift
-    heads = ["transformer_bounded_head", "lstm_head", "mamba2_bounded_head", "lti_ssm_bounded_head",
-             "relu_tcn_bounded_head"]
-    for head in heads:
+    for head in HEADS:
         for seed in SEEDS:
             assert heavy[head, seed] >= heavy["M0", seed]
-    assert np.allclose([heavy[heads].min(), heavy[heads].max(), heavy[DIRECT].min(), heavy[DIRECT].max()],
+    assert np.allclose([heavy[HEADS].min(), heavy[HEADS].max(), heavy[DIRECT].min(), heavy[DIRECT].max()],
                        [0.894, 0.941, 0.026, 0.843], rtol=0, atol=5e-4)
+
+
+def test_five_seed_check_from_stored_scores():
+    """results/sequence/seed_check.csv: on all 278 kg runs at m = 5, every one of the 25 trainings of the five statics
+    heads (seeds 20-24) estimates the damage within the allowance band [0.85, 1.15], and 4 of the 25 trainings of the
+    magnitude-input controls."""
+    T = pd.read_csv(ROOT / "results" / "sequence" / "seed_check.csv")
+    in_band = T.all_m5.between(*ALLOWANCE_BAND)
+    heads, controls = T.model.isin(HEADS), T.model.isin(CONTROLS)
+    assert heads.sum() == controls.sum() == 25
+    assert in_band[heads].sum() == 25 and in_band[controls].sum() == 4
+
+
+def test_heads_recover_on_180kg_without_run6():
+    """results/sequence/head_coefficients.csv: over the 180 kg runs other than run 6, the four heads other than the
+    LSTM head estimate 0.995-1.107 of the measured damage at m = 5 (every seed)."""
+    T = pd.read_csv(ROOT / "results" / "sequence" / "head_coefficients.csv")
+    four = T[T.model != "lstm_head"].others_ratio_stored
+    assert len(four) == 12
+    assert np.allclose([four.min(), four.max()], [0.995, 1.107], rtol=0, atol=5e-4)
 
 
 def test_lstm_damage_gain_falls_below_its_mean_strain_gain():
@@ -208,8 +227,8 @@ def test_deficit_share_covers_the_five_direct_backbones():
 
 @pytest.mark.parametrize("model_name", HEADS)
 def test_statics_head_is_affine_in_pressure_magnitude(model_name):
-    """The head's gains and pose term read only the angles and p/|p|, so scaling the pressures leaves them unchanged
-    and the output y = sum_i (p_i/s_i) g_i + h moves in proportion: y(1.6p) - y(p) = 2 (y(1.3p) - y(p))."""
+    """The head's coefficients and pose term read only the angles and p/|p|, so scaling the pressures leaves them
+    unchanged and the output y = sum_i (p_i/s_i) G_i + H moves in proportion: y(1.6p) - y(p) = 2 (y(1.3p) - y(p))."""
     model, x = untrained(model_name)
     context = model.context_channels
     assert np.allclose(model.inputs(scaled(x, 1.7))[:, :context], model.inputs(x)[:, :context], rtol=0, atol=1e-12)
@@ -218,7 +237,7 @@ def test_statics_head_is_affine_in_pressure_magnitude(model_name):
 
 @pytest.mark.parametrize("model_name", CONTROLS)
 def test_magnitude_input_gains_depend_on_pressure_magnitude(model_name):
-    """The magnitude-input control adds the four chamber pressure magnitudes |p_i| to the gains' context, so its
+    """The magnitude-input control adds the four chamber pressure magnitudes |p_i| to the head's context, so its
     output is no longer affine in the pressure magnitude."""
     model, x = untrained(model_name)
     context = model.context_channels

@@ -1,23 +1,20 @@
-"""Training of the sequence models under held-out payload, one job per model, seed and fold.
+"""Training of the sequence models with one payload held out, one job per model, seed and fold.
 
-Fold P (95, 180, 278): train on all runs of the other payloads and predict the runs of P. The 95 and 180 kg folds give
-the in-range accuracy (the in-range gate of sequence.table) and the 180 kg fold run 6; the 278 kg fold gives the
-extrapolation. Eight runs of the training pool are kept for checkpoint selection, drawn with default_rng([seed, P])
-within each payload in proportion to its runs in the pool; a payload with fewer than three runs in the pool (148 kg)
-gives none, so that it stays in training. The others are the training runs, on which the model's statistics are taken. 10,000 AdamW steps
-(lr 1e-3, weight decay 1e-2), each on 64 windows whose runs are drawn in proportion to run length and whose starts are
-uniform (default_rng([seed, key, 1])); loss: MSE of the standardised strain. Every 500 steps the validation MSE over
-the eight runs; the best checkpoint is kept.
+Fold P (95, 180, 278): train on all runs of the other payloads and predict the runs of P. Eight runs of the training
+pool are kept for checkpoint selection, drawn with default_rng([seed, P]) within each payload in proportion to its runs
+in the pool; a payload with fewer than three runs in the pool (148 kg) gives none, so that it stays in training. The
+others are the training runs, on which the model's statistics are taken. 10,000 AdamW steps (lr 1e-3, weight decay
+1e-2), each on 64 windows whose runs are drawn in proportion to run length and whose starts are uniform
+(default_rng([seed, P, 1])); loss: MSE of the standardised strain. Every 500 steps the validation MSE over the eight
+runs; the best checkpoint is kept.
 
-Run as `SEQUENCE_MODELS_DIR=... python -m sequence.train [MODEL SEED FOLD]` on a CUDA GPU; with no job given, every
-job of MODELS one after another, the 278 kg fold first, and a job whose record exists is skipped, so a run from
-scratch starts from an empty directory. Every run's inputs and standardised strain stay on the device, the windows of
-a step are gathered there, and the validation and held-out runs are predicted there; the kernels are deterministic
-and in full float32 (deterministic_cuda), so a job repeats exactly. SEQUENCE_MODELS_DIR, the model directory, is
-required by every sequence stage. Writes
-MODEL_sSEED_PFOLD.npz there (parameter count, history of step, seconds, training loss and validation MSE, the
-validation runs, the channel fingerprint, the device, and the predicted strain of each held-out run keyed by its run
-index) and MODEL_sSEED_PFOLD.pt (the state dict, the channel fingerprint and the device).
+Run as `SEQUENCE_MODELS_DIR=... python -m sequence.train [MODEL SEED FOLD]` on a CUDA GPU; with no job given, every job
+of MODELS, the 278 kg fold first. A job whose record is stored is skipped. Every run's inputs and standardised strain
+stay on the device, the windows of a step are gathered there, and the validation and held-out runs are predicted there;
+the kernels are deterministic and in full float32 (deterministic_cuda), so a job repeats exactly. A job writes, to
+SEQUENCE_MODELS_DIR, MODEL_sSEED_PFOLD.npz (parameter count, history of step, seconds, training loss and validation
+MSE, the validation runs, the channel fingerprint, the device, and the predicted strain of each held-out run keyed by
+its run index) and MODEL_sSEED_PFOLD.pt (the state dict, the channel fingerprint and the device).
 """
 import argparse
 import os
@@ -52,32 +49,34 @@ def models_dir():
     return Path(os.environ["SEQUENCE_MODELS_DIR"])
 
 
-def stored_record(name, fingerprint):
+def fit_name(model, seed, fold):
+    """MODEL_sSEED_PFOLD, the name of a trained model's stored files."""
+    return f"{model}_s{seed}_P{fold}"
+
+
+def stored_record(model, seed, fold, fingerprint):
     """The .npz record of a trained model, checked against the fingerprint of the channels it is scored on."""
+    name = fit_name(model, seed, fold)
     record = np.load(models_dir() / f"{name}.npz")
     if str(record["channel_fingerprint"]) != fingerprint:
         raise ValueError(f"{name} was trained on other channels than the ones it is scored on")
     return record
 
 
-def stored_state(name, fingerprint):
+def stored_state(model, seed, fold, fingerprint):
     """The state dict of a trained model, checked as stored_record."""
+    name = fit_name(model, seed, fold)
     stored = torch.load(models_dir() / f"{name}.pt")
     if stored["channel_fingerprint"] != fingerprint:
         raise ValueError(f"{name} was trained on other channels than the ones it is scored on")
     return stored["state_dict"]
 
 
-def fold_runs(payload, fold):
-    """(training pool, held-out runs, key of the validation draw) of one fold."""
-    return *held_out(payload, fold), fold
-
-
-def validation_runs(pool, payload, seed, key):
+def validation_runs(pool, payload, seed, fold):
     """The runs of the training pool kept for checkpoint selection: VALIDATION_RUNS split over the payloads with at
     least three runs in the pool in proportion to their runs (largest remainder), each payload's share drawn without
-    replacement with one default_rng([seed, key])."""
-    rng = np.random.default_rng([seed, key])
+    replacement with one default_rng([seed, fold])."""
+    rng = np.random.default_rng([seed, fold])
     by_payload = {P: [i for i in pool if payload[i] == P] for P in sorted(set(payload[pool]))}
     eligible = {P: runs for P, runs in by_payload.items() if len(runs) >= 3}
     total = sum(len(runs) for runs in eligible.values())
@@ -90,8 +89,8 @@ def validation_runs(pool, payload, seed, key):
 
 def training_runs(payload, fold, seed):
     """(training runs, validation runs) of one fold and seed."""
-    pool, _, key = fold_runs(payload, fold)
-    validation = validation_runs(pool, payload, seed, key)
+    pool = held_out(payload, fold)[0]
+    validation = validation_runs(pool, payload, seed, fold)
     return [i for i in pool if i not in validation], validation
 
 
@@ -105,12 +104,12 @@ def standardised_model(make_model, seed, fold, run_channels, run_strain, payload
     return model, [model.inputs(x) for x in run_channels], [model.standardised_strain(y) for y in run_strain]
 
 
-def train(model, seed, fold, inputs, target, payload, device, steps=STEPS):
-    """Fit a standardised model on one fold on `device` for `steps` steps (another number only in sequence.sensitivity);
-    returns the stored record (see the module docstring) and the best state dict."""
-    _, held, key = fold_runs(payload, fold)
+def train(model, seed, fold, inputs, target, payload, device, steps):
+    """Fit a standardised model on one fold on `device` for `steps` steps; returns the stored record (see the module
+    docstring) and the best state dict."""
+    held = held_out(payload, fold)[1]
     training, validation = training_runs(payload, fold, seed)
-    rng = np.random.default_rng([seed, key, 1])
+    rng = np.random.default_rng([seed, fold, 1])
     window = model.window
     lengths = np.array([len(inputs[i]) for i in training], float)
     run_lengths = np.array([len(x) for x in inputs])
@@ -157,43 +156,44 @@ def train(model, seed, fold, inputs, target, payload, device, steps=STEPS):
     return record, best_state
 
 
-def job(model_name, seed, fold, study, run_channels, run_strain, fingerprint, device, make_model=None, steps=STEPS):
-    """Train MODELS[model_name], or make_model() stored under model_name, on one seed and fold."""
-    name = f"{model_name}_s{seed}_P{fold}"
-    t0 = time.time()
-    model, inputs, target = standardised_model(make_model or MODELS[model_name], seed, fold, run_channels, run_strain,
-                                               study.payload)
-    record, state = train(model, seed, fold, inputs, target, study.payload, device, steps)
-    np.savez_compressed(models_dir() / f"{name}.npz", **record, channel_fingerprint=fingerprint)
-    torch.save(dict(state_dict=state, channel_fingerprint=fingerprint, device=device.type), models_dir() / f"{name}.pt")
-    best = record["history"][np.argmin(record["history"][:, 3])]
-    return (f"{time.strftime('%H:%M:%S')} {name} [{device.type}]: {record['parameters']} parameters, best validation "
-            f"MSE {best[3]:.4f} at step {best[0]:.0f}, {(time.time() - t0) / 60:.1f} min")
+def train_jobs(jobs):
+    """Train every job (name, seed, fold, make_model, steps) whose record is not stored yet, one after another on the
+    GPU, each stored under its name."""
+    device = torch.device("cuda")
+    deterministic_cuda()
+    study = load_study(WORKERS)
+    run_channels = [channels(r) for r in study.runs]
+    # The strain is rounded to float32, as the channels are (sequence/models.py), before its statistics are taken.
+    run_strain = [y.astype(np.float32).astype(float) for y in study.strain]
+    fingerprint = channel_fingerprint(run_channels)
+    models_dir().mkdir(parents=True, exist_ok=True)
+
+    for name, seed, fold, make_model, steps in jobs:
+        stored = fit_name(name, seed, fold)
+        if (models_dir() / f"{stored}.npz").exists():
+            continue
+        t0 = time.time()
+        model, inputs, target = standardised_model(make_model, seed, fold, run_channels, run_strain, study.payload)
+        record, state = train(model, seed, fold, inputs, target, study.payload, device, steps)
+        np.savez_compressed(models_dir() / f"{stored}.npz", **record, channel_fingerprint=fingerprint)
+        torch.save(dict(state_dict=state, channel_fingerprint=fingerprint, device=device.type),
+                   models_dir() / f"{stored}.pt")
+        best = record["history"][np.argmin(record["history"][:, 3])]
+        print(f"{time.strftime('%H:%M:%S')} {stored} [{device.type}]: {record['parameters']} parameters, best "
+              f"validation MSE {best[3]:.4f} at step {best[0]:.0f}, {(time.time() - t0) / 60:.1f} min", flush=True)
 
 
 def main():
     parser = argparse.ArgumentParser(description="Train the sequence models; every job when no job is given.")
     parser.add_argument("job", nargs="*", metavar="MODEL SEED FOLD")
     arguments = parser.parse_args()
-    device = torch.device("cuda")
-    deterministic_cuda()
-
-    study = load_study(WORKERS)
-    # The strain is rounded to float32, as the channels are (sequence/models.py), before its statistics are taken.
-    run_channels = [channels(r) for r in study.runs]
-    run_strain = [y.astype(np.float32).astype(float) for y in study.strain]
-    fingerprint = channel_fingerprint(run_channels)
-    models_dir().mkdir(parents=True, exist_ok=True)
-
     if arguments.job:
-        model_name, seed, fold = arguments.job
-        jobs = [(model_name, int(seed), int(fold))]
+        name, seed, fold = arguments.job
+        jobs = [(name, int(seed), int(fold))]
     else:
         # The 278 kg fold, which carries the extrapolation result, first; then the folds of the in-range comparison.
-        jobs = [(m, s, f) for f in (FOLDS[-1], *FOLDS[:-1]) for s in SEEDS for m in MODELS
-                if not (models_dir() / f"{m}_s{s}_P{f}.npz").exists()]
-    for model_name, seed, fold in jobs:
-        print(job(model_name, seed, fold, study, run_channels, run_strain, fingerprint, device), flush=True)
+        jobs = [(name, seed, fold) for fold in (278, 95, 180) for seed in SEEDS for name in MODELS]
+    train_jobs([(name, seed, fold, MODELS[name], STEPS) for name, seed, fold in jobs])
 
 
 if __name__ == "__main__":
