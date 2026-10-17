@@ -75,7 +75,7 @@ def budget_draws(payload, mode):
 
 
 def fresh_spread_draws(payload, seed, K, n):
-    """n distinct spread draws of K pool runs from default_rng(seed): a fresh set beside the pre-registered one of
+    """n distinct spread draws of K pool runs from default_rng(seed): a fresh set beside the fixed-in-advance one of
     budget_draws, for checking that its verdict does not depend on the particular draws."""
     rng = np.random.default_rng(seed)
     by_payload = {M: np.flatnonzero(payload == M).tolist() for M in POOL_PAYLOADS}

@@ -6,6 +6,7 @@ from damage.miner import measured_damage
 from data.study import WORKERS, load_study
 from sequence.models import MODELS
 from sequence.scaling import scaled
+from sequence.seed_check import CONSTRUCTORS
 from strain.inputs import map_inputs
 from strain.map import make_design
 
@@ -39,7 +40,7 @@ def untrained(model_name, seed=0):
     """The model with its initial weights drawn after torch.manual_seed(seed), standardised on the invented run, in
     evaluation mode; and the run's raw channels."""
     torch.manual_seed(seed)
-    model = MODELS[model_name]()
+    model = {**MODELS, **CONSTRUCTORS}[model_name]()
     x, y = synthetic_run()
     model.standardise_on([x], [y])
     return model.eval(), x

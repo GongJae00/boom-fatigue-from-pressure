@@ -47,13 +47,13 @@ def fold_row(study, D_meas, predicted, D_pred, runs, run6, supply_runs):
     return row
 
 
-def training_supply_runs(study, held, runs):
-    """The step runs among `runs` whose supply pressure (PS in the run name) occurs among the step runs outside `held`,
-    the fold's held-out runs."""
+def training_supply_runs(study, held):
+    """The held-out step runs `held` whose supply pressure (PS in the run name) occurs among the step runs outside them,
+    the training step runs."""
     supply = [supply_pressure(r.name) for r in study.runs]
     step = [r.mode == "step" for r in study.runs]
     training = {supply[i] for i in range(len(study.runs)) if step[i] and i not in held}
-    return [i for i in runs if step[i] and supply[i] in training]
+    return [i for i in held if step[i] and supply[i] in training]
 
 
 def prediction_damage(predicted):
@@ -97,7 +97,7 @@ def main():
             runs = fold_runs(study.payload, fold)[1]
             rows.append(dict(model=model, seed=seed, fold=fold,
                              **fold_row(study, D_meas, predicted, D_pred[model, seed, fold], runs, run6,
-                                        training_supply_runs(study, runs, runs))))
+                                        training_supply_runs(study, runs))))
     T = pd.DataFrame(rows)
     T.to_csv(RESULTS / "ratio.csv", index=False)
 

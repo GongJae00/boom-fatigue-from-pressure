@@ -7,13 +7,15 @@ training runs' mean and sd. No payload is read. The output paths:
 
 - `Direct`: the network maps the six standardised channels to the strain. The Transformer without LayerNorm is used
   only this way, to test whether LayerNorm is what stops the Transformer's output from growing with the pressures.
-- `StaticsHead`: y_j = sum_i (p_i / s_i) g_ij(c) + h_j(c), with s_i the training sd of pressure i. The network reads
-  only a scale-free context c (boom angles and pressure direction p/|p|) and outputs the gains g and the pose term h.
+- `StaticsHead`: y_j = sum_i (p_i / s_i) G_ij(c) + H_j(c), with s_i the training sd of pressure i. The network reads
+  only a scale-free context c (boom angles and pressure direction p/|p|) and outputs the coefficients G (`gains` in
+  the code) and the pose term H.
   At fixed pose and pressure direction the output is therefore affine in the pressure magnitude, the form of M0 and
-  of a static boom. The bounded head limits each gain to g = a + b tanh(o), with a, b learned per pressure and gauge.
-- `MagnitudeHead`, control (A): the head, with |p_i| added to the gains' context, so the output is no longer affine
-  in the pressure magnitude.
-- `RevIN`, control (B): `Homogeneous`'s inputs rescaled per window. With r the RMS of p_i / s_i over the window's
+  of a static boom. The bounded head limits each coefficient to G = a + b tanh(o), with a, b learned per pressure and
+  gauge.
+- `MagnitudeHead`, the magnitude-input control: the head, with |p_i| added to the gains' context, so the output is no
+  longer affine in the pressure magnitude.
+- `RevIN`, the RevIN control: `Homogeneous`'s inputs rescaled per window. With r the RMS of p_i / s_i over the window's
   samples and chambers, the network reads p / (s r), standardised, and the angles, and strain = strain_sd * r * f.
   Exactly proportional to the pressures at fixed angles, with no additive pose term.
 - `Homogeneous`: the network reads the pressures divided by their training sd, not centred, and the standardised
@@ -24,7 +26,7 @@ training runs' mean and sd. No payload is read. The output paths:
   with the standardised angles, never the pressures, so its output is of degree zero in the pressures; the head adds
   them to the gains' context.
 
-The backbone ablation runs the Mamba-2 network, its LTI version and the ReLU TCN as `Direct` and with the bounded
+The backbone comparison runs the Mamba-2 network, its LTI version and the ReLU TCN as `Direct` and with the bounded
 `StaticsHead`, the homogeneous TCN as `Homogeneous`, and the ReLU TCN on the Chronos-2 embedding as `Chronos2Direct`
 and with the bounded `Chronos2Head`.
 

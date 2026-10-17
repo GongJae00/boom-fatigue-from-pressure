@@ -1,4 +1,4 @@
-"""The backbone ablation's networks: the state-space scan against its recurrence, the causality of one Mamba-2
+"""The compared backbones' networks: the state-space scan against its recurrence, the causality of one Mamba-2
 direction, the Chronos-2 embedding track, the degree of each model in the pressures at fixed angles, and the shapes,
 sizes and seeding of the models. Untrained networks on an invented run, with invented Chronos-2 embeddings; nothing is
 read from the study."""
@@ -12,7 +12,7 @@ from sequence.networks import HomogeneousTCN, Mamba2Mixer, state_space_scan
 from sequence.scaling import scaled
 
 
-ABLATION_MODELS = ["mamba2", "mamba2_bounded_head", "lti_ssm", "lti_ssm_bounded_head", "relu_tcn",
+BACKBONE_MODELS = ["mamba2", "mamba2_bounded_head", "lti_ssm", "lti_ssm_bounded_head", "relu_tcn",
                    "relu_tcn_bounded_head", "homogeneous_tcn", "chronos2", "chronos2_bounded_head"]
 
 
@@ -127,7 +127,7 @@ def test_direct_models_are_not_affine_in_pressure_magnitude(model_name):
     assert deviation_from_affine(model_name) > 0.01
 
 
-@pytest.mark.parametrize("model_name", ABLATION_MODELS)
+@pytest.mark.parametrize("model_name", BACKBONE_MODELS)
 def test_shape_size_and_seeding(model_name):
     """A run's prediction has the strain's shape; 1.0-1.4 x 10^5 parameters (the LTI network's in-projection has no
     B, C and dt rows; the Chronos-2 models count their readout only); the seed fixes the initial weights and a second

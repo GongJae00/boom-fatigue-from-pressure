@@ -2,7 +2,7 @@
 
 data/draws.py draws the budget-curve sets for five strategies from one generator; only the spread draws (runs spread
 as evenly as possible over 95, 180 and 278 kg) are evaluated here, and the other strategies stay in the generator so
-that these draws remain the pre-registered ones. For each spread draw of K = 1, 2, 5, 10 or 20 runs (K = 1: every pool
+that these draws remain the fixed-in-advance ones. For each spread draw of K = 1, 2, 5, 10 or 20 runs (K = 1: every pool
 run once), the model fitted on the draw predicts every other run, and per (fc, m) the four-gauge damage ratio over
 those runs is recorded. A size converges when its draws meet damage.ratio.converged in all four (fc, m) cells.
 Run as `python -m calibration.budget`; writes results/calibration/budget_draws.csv.gz (per draw and (fc, m)) and

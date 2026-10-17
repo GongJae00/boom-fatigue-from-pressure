@@ -7,14 +7,14 @@ Two variants of the models of the backbone table (sequence/table.py), each with 
   LTI SSM mixers' inner width 256, and 128 LSTM units per direction.
 The direct models of the five backbones get both variants on the three folds; their statics heads get 30,000 steps on
 the 278 kg fold only, so the in-range gate does not apply to them. `_width128_steps30k`, both changes at once on the
-278 kg fold, was added after the other variants were scored (post hoc), because width raised the ratio while the wide
-fits' best checkpoints came at the end of their 10,000 steps.
+278 kg fold, is post hoc: it checks the wide fits, whose best checkpoints came at the end of their 10,000 steps, with
+longer training.
 
 Scored as sequence.ratio, per model, seed and fold, with the step of the best checkpoint. The summary per model, as
 sequence.table: the in-range gate against M0's rows of results/sequence/ratio.csv, the 278 kg four-gauge ratio at
 m = 3 and 5 (mean, min, max), the reported model's m = 5 range beside it, and the verdict fixed before any variant
-was trained: `under-predicts` when every seed's m = 5 ratio lies below RECOVERY, `recovers` when every seed at both m
-lies in RECOVERY, `partial` otherwise.
+was trained: `under-predicts` when every seed's m = 5 ratio lies below ALLOWANCE_BAND, `recovers` when every seed
+at both m lies in ALLOWANCE_BAND, `partial` otherwise.
 
 Run as `SEQUENCE_MODELS_DIR=... python -m sequence.sensitivity train` on a CUDA GPU (a job whose record exists is
 skipped), then `SEQUENCE_MODELS_DIR=... python -m sequence.sensitivity score`; writes results/sequence/sensitivity.csv,
@@ -34,7 +34,7 @@ from data.runs import RUN6
 from data.study import WORKERS, load_study
 from sequence.models import MODELS, Direct, channel_fingerprint, channels
 from sequence.ratio import RESULTS, fold_row, prediction_damage, training_supply_runs
-from sequence.table import GATE_MARGIN, RECOVERY
+from sequence.table import ALLOWANCE_BAND, GATE_MARGIN
 from sequence.train import FOLDS, SEEDS, STEPS, deterministic_cuda, fold_runs, job, models_dir, stored_record
 
 DIRECT = ["transformer", "lstm", "mamba2", "lti_ssm", "relu_tcn"]
@@ -53,10 +53,11 @@ VARIANTS = {
 
 
 def verdict(m3, m5):
-    """The protocol's verdict from the seeds' 278 kg four-gauge ratios at m = 3 and m = 5."""
-    if all(r < RECOVERY[0] for r in m5):
+    """The verdict, fixed before the variants were trained, from the seeds' 278 kg four-gauge ratios at m = 3 and
+    m = 5."""
+    if all(r < ALLOWANCE_BAND[0] for r in m5):
         return "under-predicts"
-    if all(RECOVERY[0] <= r <= RECOVERY[1] for r in [*m3, *m5]):
+    if all(ALLOWANCE_BAND[0] <= r <= ALLOWANCE_BAND[1] for r in [*m3, *m5]):
         return "recovers"
     return "partial"
 
@@ -101,7 +102,7 @@ def score():
         rows.append(dict(model=name, reported=reported, variant=variant, steps=steps, seed=seed, fold=fold,
                          best_step=int(history[np.argmin(history[:, 3]), 0]),
                          **fold_row(study, D_meas, {i: record[str(i)] for i in runs}, D_pred[name, seed, fold], runs,
-                                    run6, training_supply_runs(study, runs, runs))))
+                                    run6, training_supply_runs(study, runs))))
     T = pd.DataFrame(rows)
     T.to_csv(RESULTS / "sensitivity.csv", index=False)
     ratio = pd.read_csv(RESULTS / "ratio.csv")

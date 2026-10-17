@@ -1,6 +1,6 @@
 """The coefficients the statics heads output on run 6, where every head but the LSTM's over-predicts (post hoc).
 
-A statics head outputs gains G(t) [4 pressures x 4 gauges] and an offset H(t) and forms the strain as
+A statics head outputs gains G(t) [4 pressures x 4 gauges] and a pose term H(t) and forms the strain as
 sum_i p_i / sd_i G_i(t) + H(t) (sequence.models.StaticsHead). On run 6, the 1.6 Hz oscillation of the 180 kg fold,
 every head but the LSTM's over-predicts the four-gauge m = 5 damage. For each head of the 180 kg fold and each seed
 this records, on run 6 and on the fold's other 180 kg runs:
@@ -40,7 +40,7 @@ ROD_PRESSURE = PRESSURES.index("PB1[bar]")
 
 
 def coefficients(model, inputs, device):
-    """(pressures / sd [n, 4], gains [n, 4, 4], offset [n, 4]) of a run from its network inputs, in the model's
+    """(pressures / sd [n, 4], gains [n, 4, 4], pose term [n, 4]) of a run from its network inputs, in the model's
     standardised strain units; the gains are bounded per window as in StaticsHead.forward before windows are averaged."""
     x = torch.tensor(inputs, dtype=torch.float32, device=device)
     k = model.context_channels
@@ -57,8 +57,8 @@ def coefficients(model, inputs, device):
     return inputs[:, k:], out[:, :16].reshape(-1, 4, 4), out[:, 16:]
 
 
-def strain(model, pressures, gains, offset):
-    standardised = (pressures[:, :, None] * gains).sum(1) + offset
+def strain(model, pressures, gains, pose_term):
+    standardised = (pressures[:, :, None] * gains).sum(1) + pose_term
     return standardised * model.strain_sd.cpu().numpy() + model.strain_mean.cpu().numpy()
 
 

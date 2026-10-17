@@ -20,6 +20,7 @@ from sequence.models import MODELS
 from sequence.networks import EncoderLayerWithoutNorm
 from sequence.ratio import fold_row, m0_predictions, training_supply_runs
 from sequence.scaling import deficit_explained, scaled, sweep_runs
+from sequence.seed_check import CONTROLS, HEADS
 from sequence.sensitivity import DIRECT, VARIANTS, shift_table, summary, verdict
 from sequence.table import backbone_table, ranking
 from sequence.train import FOLDS, SEEDS, VALIDATION_RUNS, fold_runs, training_runs
@@ -66,14 +67,14 @@ def test_m0_per_seed_is_fitted_on_the_training_runs_only(study, design):
 
 def test_scorer_on_held_out_m0(study, design, measured):
     """M0 of the 180 kg fold, fitted on the training runs of seed 20, scores as its row of results/sequence/ratio.csv:
-    lift-boom R^2 0.901 and four-gauge damage ratio 0.901 (m = 3) and 0.927 (m = 5) at fc 5 Hz, 0.989 for run 6 alone. M0's prediction is computed from the data, so no stored prediction is needed. The tolerance
-    holds with one BLAS thread, the condition under which the tests are run."""
+    lift-boom R^2 0.901 and four-gauge damage ratio 0.901 (m = 3) and 0.927 (m = 5) at fc 5 Hz, 0.989 for run 6
+    alone. The tolerance holds with one BLAS thread, the condition under which the tests are run."""
     held = np.flatnonzero(study.payload == 180).tolist()
     run6 = next(i for i, r in enumerate(study.runs) if r.name.startswith(RUN6))
     predicted = m0_predictions(study, design, 180, 20)
     D_pred = np.full(measured.shape, np.nan)
     D_pred[held] = [damage_table(predicted[i]) for i in held]
-    row = fold_row(study, measured, predicted, D_pred, held, run6, training_supply_runs(study, held, held))
+    row = fold_row(study, measured, predicted, D_pred, held, run6, training_supply_runs(study, held))
     expected = dict(R2_lift=0.901146086481719, all_m3=0.9012045308084896, lift_m3=0.8984557227992697,
                     all_m5=0.9266852541286538, lift_m5=0.9259562085402903, run6_all_m5=0.9888279111506525,
                     all_m5_training_supply=0.9218566620705356)
@@ -96,7 +97,7 @@ def test_training_supply_runs_278kg(study, design, measured):
     runs; the 13 step runs at 100-130 bar and the two trajectory runs are left out. M0 of seed 20 scores 1.002 over the
     18 (results/sequence/ratio.csv, all_m5_training_supply)."""
     held = np.flatnonzero(study.payload == 278).tolist()
-    supply_runs = training_supply_runs(study, held, held)
+    supply_runs = training_supply_runs(study, held)
     predicted = m0_predictions(study, design, 278, 20)
     D_pred = np.full(measured.shape, np.nan)
     D_pred[supply_runs] = [damage_table(predicted[i]) for i in supply_runs]
@@ -105,7 +106,7 @@ def test_training_supply_runs_278kg(study, design, measured):
 
 
 def test_backbone_table_from_stored_scores():
-    """The backbone table (Tables 2 and 3) from results/sequence/: of its rows only Chronos-2 with a direct output fails
+    """The backbone table from results/sequence/: of its rows only Chronos-2 with a direct output fails
     the in-range gate (M0's seed-median lift R^2 on the 95 and 180 kg folds, 0.917 and 0.893, minus 0.02); the LSTM
     head's 278 kg four-gauge m = 5 ratio spans 0.919-0.967 over seeds; M0's d5 is 1."""
     T = backbone_table().set_index("model")
@@ -142,8 +143,8 @@ def test_sensitivity_verdict():
 
 def test_sensitivity_table_from_stored_scores():
     """results/sequence/sensitivity_table.csv, recomputed from the 120 stored fits: every direct variant of the
-    pre-registered settings passes the in-range gate and under-predicts the 278 kg damage (m = 5 at most 0.773), and so
-    does the post hoc width 128 at 30,000 steps (at most 0.737); at 30,000 steps four heads recover and the ReLU TCN
+    settings fixed in advance passes the in-range gate and under-predicts the 278 kg damage (m = 5 at most 0.773), and
+    so does the post hoc width 128 at 30,000 steps (at most 0.737); at 30,000 steps four heads recover and the ReLU TCN
     head is partial (one seed at m = 5 0.844)."""
     fits = pd.read_csv(ROOT / "results" / "sequence" / "sensitivity.csv")
     stored = pd.read_csv(ROOT / "results" / "sequence" / "sensitivity_table.csv")
@@ -240,7 +241,7 @@ def test_deficit_share_covers_the_five_direct_backbones():
     assert np.allclose([first.min(), first.max()], [0.339, 0.713], rtol=0, atol=5e-4)
 
 
-@pytest.mark.parametrize("model_name", ["lstm_head", "transformer_bounded_head"])
+@pytest.mark.parametrize("model_name", HEADS)
 def test_statics_head_is_affine_in_pressure_magnitude(model_name):
     """The head's gains and pose term read only the angles and p/|p|, so scaling the pressures leaves them unchanged
     and the output y = sum_i (p_i/s_i) g_i + h moves in proportion: y(1.6p) - y(p) = 2 (y(1.3p) - y(p))."""
@@ -250,10 +251,10 @@ def test_statics_head_is_affine_in_pressure_magnitude(model_name):
     assert deviation_from_affine(model_name) < 1e-5
 
 
-@pytest.mark.parametrize("model_name", ["lstm_magnitude_head", "transformer_bounded_magnitude_head"])
-def test_control_a_gains_depend_on_pressure_magnitude(model_name):
-    """Control (A) adds the four chamber pressure magnitudes |p_i| to the gains' context, so its output is no longer
-    affine in the pressure magnitude."""
+@pytest.mark.parametrize("model_name", CONTROLS)
+def test_magnitude_input_gains_depend_on_pressure_magnitude(model_name):
+    """The magnitude-input control adds the four chamber pressure magnitudes |p_i| to the gains' context, so its
+    output is no longer affine in the pressure magnitude."""
     model, x = untrained(model_name)
     context = model.context_channels
     assert not np.allclose(model.inputs(scaled(x, 1.7))[:, :context], model.inputs(x)[:, :context])
@@ -261,8 +262,8 @@ def test_control_a_gains_depend_on_pressure_magnitude(model_name):
 
 
 @pytest.mark.parametrize("model_name", ["lstm_revin", "transformer_revin"])
-def test_control_b_is_proportional_to_pressure(model_name):
-    """Control (B) has no additive pose term: y(1.3p) = 1.3 y(p)."""
+def test_revin_control_is_proportional_to_pressure(model_name):
+    """The RevIN control has no additive pose term: y(1.3p) = 1.3 y(p)."""
     model, x = untrained(model_name)
     y, y_scaled = model.strain(x), model.strain(scaled(x, 1.3))
     assert np.abs(y_scaled - 1.3 * y).max() / np.abs(y).max() < 1e-5

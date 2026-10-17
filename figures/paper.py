@@ -43,7 +43,7 @@ import numpy as np
 import pandas as pd
 
 from damage.miner import CELLS
-from sequence.table import RECOVERY, SCALE
+from sequence.table import ALLOWANCE_BAND, SCALE
 from strain import physics
 
 ROOT = Path(__file__).resolve().parents[1]
@@ -65,7 +65,7 @@ plt.rcParams.update({
 
 # backbone: (direct-output model, statics-head model, marker), grouped by their output form at a fixed pose: a bounded
 # hidden state, a piecewise linear map, then a linear path with normalized branches, where the LTI SSM sits beside
-# Mamba-2, of which it is the ablation without selection
+# Mamba-2, of which it is the version without selection
 BACKBONES = {
     "LSTM": ("lstm", "lstm_head", "s"),
     "ReLU TCN": ("relu_tcn", "relu_tcn_bounded_head", "D"),
@@ -137,9 +137,14 @@ def draw_crane(a):
     pressures of the lift and jib cylinders and the two boom inclinations are the inputs, gauges 1, 4, 5 (lift boom)
     and 2 (jib) the reference. The jib-cylinder linkage is schematic."""
     a1, a2 = np.deg2rad(20 - physics.INCL1_OFFSET), np.deg2rad(-70)
-    lift = lambda p: physics.rotate(np.array([a1]), np.asarray(p, float))[0]
+    def lift(p):
+        return physics.rotate(np.array([a1]), np.asarray(p, float))[0]
+
     j2 = lift(physics.J2)
-    tilt = lambda p: j2 + physics.rotate(np.array([a2]), np.asarray(p, float))[0]
+
+    def tilt(p):
+        return j2 + physics.rotate(np.array([a2]), np.asarray(p, float))[0]
+
     a.set_aspect("equal", adjustable="datalim")
     a.axis("off")
 
@@ -217,7 +222,9 @@ def overview():
     W, H = 160, 55  # lanes and boxes below are placed for this height
     fig = plt.figure(figsize=(W * MM, H * MM), layout="none")
     ax = fig.add_axes((0, 0, 1, 1))
-    ax.set_xlim(0, W); ax.set_ylim(0, H); ax.axis("off")
+    ax.set_xlim(0, W)
+    ax.set_ylim(0, H)
+    ax.axis("off")
     top = H - 2
     title = {"fontsize": 8, "weight": "bold", "va": "top"}
 
@@ -333,7 +340,7 @@ def validation():
 
 
 def head_effect():
-    """Fig. 3 What changes when only the output layer changes: for each backbone and seed, the direct output (gray)
+    """Fig. 3 Direct outputs versus statics heads: for each backbone and seed, the direct output (gray)
     and the statics head (blue) trained on the same runs, joined in (b), and the statics model fitted on those runs
     (ink star).
     y: damage ratio on the held-out 278 kg runs (four gauges, fc 5 Hz, m = 5). x: (a) lift-boom strain R² of the
@@ -351,7 +358,7 @@ def head_effect():
     axes = [fig.add_axes((14 / W, bottom / H, 63 / W, 20.5 / H)) for bottom in (47, 9.5)]
     for ax, x, label in zip(axes, ("r2_near", "d5"), ("Strain $R^2$, mean of 95 kg and 180 kg held out",
                                                        f"Damage gain $d_5$ at $s$ = {SCALE}")):
-        ax.axhspan(*RECOVERY, color=BAND, lw=0, zorder=0)
+        ax.axhspan(*ALLOWANCE_BAND, color=BAND, lw=0, zorder=0)
         ax.axhline(1.0, color=MUTED, lw=0.7, zorder=0)
         for backbone, (direct, head, marker) in BACKBONES.items():
             if x == "d5":  # joining the pairs in (a) would only cross: the R² of both outputs barely differ
@@ -384,7 +391,8 @@ def head_effect():
                     arrowprops=None if ax is axes[0] else dict(arrowstyle="-", lw=0.5, color=STATICS, shrinkA=1,
                                                                shrinkB=1.5),
                     zorder=6)  # the leader runs over the heads' markers to the star
-    axes[0].text(0.9395, 1.21, f"Allowance band [{RECOVERY[0]}, {RECOVERY[1]}]", ha="right", va="center", fontsize=7,
+    low, high = ALLOWANCE_BAND
+    axes[0].text(0.9395, 1.21, f"Allowance band [{low}, {high}]", ha="right", va="center", fontsize=7,
                  color=MUTED)
     axes[1].axvline(1.0, color=MUTED, lw=0.7, zorder=0)  # d5 = 1: the output grows as much as the statics model's
     axes[1].text(0.975, 0.52, "Lines: same model and seed", ha="right", va="center", fontsize=6.5, color=MUTED)

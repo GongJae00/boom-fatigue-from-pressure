@@ -4,14 +4,15 @@ with the boom angles fixed.
 Twelve 180 kg runs, drawn with default_rng(0) from the 180 kg runs that every seed trains on (none is a validation
 run), are inside every model's training range at s = 1. Run 6 is not drawn: its 1.6 Hz lift-pressure oscillation
 would carry about half of the set's m = 5 damage, so the damage gains would describe that one run (sequence.ratio
-reports it apart for the same reason). P is the pressure part (its 28 pressure x pose terms) on the
+reports it apart for the same reason). P (`pressure_part`) is the pressure part (its 28 pressure x pose terms) on the
 lift gauges of M0 fitted on the fold's whole training pool, validation runs included. At s = 1.3, above 1.24, the median
 same-pose lift force of 278 kg relative to 180 kg (strain/force_ratio.py), against s = 1:
-- scaling gain g(s) = sum_runs <y_s - y_1, P> / ((s - 1) sum_runs <P, P>) on the lift gauges: 1 for an output whose
-  response to the pressures scales like M0's pressure part, below 1 when the output stops growing with the pressures.
+- strain gain γ(s) (column `g`) = sum_runs <y_s - y_1, P> / ((s - 1) sum_runs <P, P>) on the lift gauges: 1 for an
+  output whose response to the pressures scales like M0's pressure part, below 1 when the output stops growing with
+  the pressures.
 - damage gain: [D(y_s) / D(y_1)] / [D(M0_s) / D(M0_1)], D summed over the runs and lift gauges at fc 5 Hz, m = 3 and 5:
   1 when the model's damage grows like M0's.
-- Transformer, with and without LayerNorm: the scaling gains of its linear path and of its branches (networks.py),
+- Transformer, with and without LayerNorm: the strain gains of its linear path and of its branches (networks.py),
   which sum to g.
 - LSTM: the share of top-layer hidden outputs with |h| > 0.9, where tanh saturates (non-overlapping windows).
 For each of the five direct backbones, the share of the 278 kg lift-boom deficit that the sweep explains is
@@ -44,7 +45,7 @@ from strain.map import fit, make_design
 RESULTS = Path(__file__).resolve().parents[1] / "results" / "sequence"
 SCALES = (1.0, 1.3)
 FOLD = 278
-runs = run_channels = P = D_m0 = fingerprint = None  # read by the forked pool workers
+runs = run_channels = pressure_part = D_m0 = fingerprint = None  # read by the forked pool workers
 
 
 def scaled(x, s):
@@ -96,7 +97,7 @@ def sweep_rows(name, seed, y, extra=None):
     for s in SCALES:
         row = dict(model=name, seed=seed, s=s)
         if s != 1.0:
-            row["g"] = scaling_gain(y, P, s)
+            row["g"] = scaling_gain(y, pressure_part, s)
         row.update(damage_gains(D, s))
         row.update((extra or {}).get(s, {}))
         rows.append(row)
@@ -134,7 +135,8 @@ def model_sweep(spec):
 
     extra = {}
     if name in ("transformer", "transformer_no_layernorm"):
-        extra = {s: dict(g_linear_path=scaling_gain(linear, P, s), g_branches=scaling_gain(branches, P, s))
+        extra = {s: dict(g_linear_path=scaling_gain(linear, pressure_part, s),
+                         g_branches=scaling_gain(branches, pressure_part, s))
                  for s in SCALES if s != 1.0}
     if name == "lstm":
         extra = {s: dict(lstm_saturated_share=np.mean([saturated[i, s] for i in runs])) for s in SCALES}
@@ -169,7 +171,7 @@ def write_deficit():
 
 
 def main(with_run6=False):
-    global runs, run_channels, P, D_m0, fingerprint
+    global runs, run_channels, pressure_part, D_m0, fingerprint
     study = load_study(WORKERS)
     runs = sweep_runs(study, with_run6)
     run_channels = [channels(r) for r in study.runs]
@@ -181,7 +183,7 @@ def main(with_run6=False):
     beta, intercept = fit(make_design(F, study.strain), np.flatnonzero(study.payload != FOLD).tolist())
     w = beta / F_all.std(0)[:, None]
     const = intercept - (F_all.mean(0) / F_all.std(0)) @ beta
-    P = {i: (F[i][:, :28] @ w[:28])[:, LIFT_GAUGES] for i in runs}
+    pressure_part = {i: (F[i][:, :28] @ w[:28])[:, LIFT_GAUGES] for i in runs}
     m0 = {(i, s): (m0_inputs(scaled(run_channels[i], s)) @ w + const)[:, LIFT_GAUGES] for i in runs for s in SCALES}
     D_m0 = {k: lift_damage(v) for k, v in m0.items()}
 

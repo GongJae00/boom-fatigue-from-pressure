@@ -1,12 +1,12 @@
 """Robustness of the calibration budget to the draw set.
 
-The budget curve (calibration/budget.py) rests on one pre-registered set of 30 spread draws per size K. Here two fresh
+The budget curve (calibration/budget.py) rests on one fixed-in-advance set of 30 spread draws per size K. Here two fresh
 sets of 150 spread draws per K (data.draws.fresh_spread_draws, seeds FRESH_SEEDS) are scored the same way: M0 fitted on
 each draw, damage ratio over all four gauges and the runs outside the draw, per (fc, m) cell. Per seed and K:
 - the share of draws within +-20 % per cell, with its binomial standard error;
 - whether the 150 draws meet the convergence criterion (damage.ratio.converged) in all four cells;
 - the 30-draw pass rate: how often 30 draws picked at random from the 150 (20,000 picks, default_rng(0)) meet the
-  criterion in all four cells, the chance that a fresh set the size of the pre-registered one passes.
+  criterion in all four cells, the chance that a fresh set the size of the fixed-in-advance one passes.
 Run as `python -m calibration.fresh_draws`; writes results/calibration/fresh_draws.csv (per draw and cell) and
 results/calibration/fresh_draws_summary.csv (per seed and K).
 """
