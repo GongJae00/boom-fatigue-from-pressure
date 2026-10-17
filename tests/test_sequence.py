@@ -1,5 +1,5 @@
 """The sequence stage: its validation draw, its scorer and M0 counterpart, the output form of the statics head and
-of the two controls, the encoder layer without LayerNorm, and the seeding of the networks' initial weights."""
+of the magnitude-input control, and the seeding of the networks' initial weights."""
 import os
 import subprocess
 import sys
@@ -9,20 +9,17 @@ from pathlib import Path
 import numpy as np
 import pandas as pd
 import pytest
-import torch
-from torch import nn
 
 from conftest import deviation_from_affine, untrained
 from damage.miner import damage_table
 from damage.ratio import ratio
 from data.runs import RUN6
 from sequence.models import MODELS
-from sequence.networks import EncoderLayerWithoutNorm
 from sequence.ratio import fold_row, m0_predictions, training_supply_runs
 from sequence.scaling import deficit_explained, scaled, sweep_runs
 from sequence.seed_check import CONTROLS, HEADS
-from sequence.sensitivity import DIRECT, VARIANTS, shift_table, summary, verdict
-from sequence.table import backbone_table, ranking
+from sequence.sensitivity import DIRECT, VARIANTS, summary, verdict
+from sequence.table import backbone_table
 from sequence.train import FOLDS, SEEDS, VALIDATION_RUNS, fold_runs, training_runs
 from strain.map import calibrate
 
@@ -83,8 +80,8 @@ def test_scorer_on_held_out_m0(study, design, measured):
 
 
 def test_sweep_runs_leave_out_run6_unless_asked(study):
-    """The reported pressure-scaling sweep draws its twelve 180 kg runs without run 6; the set fixed before the sweep,
-    on which the ranking threshold was set, draws from the same runs with run 6 allowed and contains it."""
+    """The reported pressure-scaling sweep draws its twelve 180 kg runs without run 6; the set fixed before the sweep
+    draws from the same runs with run 6 allowed and contains it."""
     run6 = next(i for i, r in enumerate(study.runs) if r.name.startswith(RUN6))
     reported, with_run6 = sweep_runs(study), sweep_runs(study, with_run6=True)
     assert len(reported) == len(with_run6) == 12
@@ -106,11 +103,11 @@ def test_training_supply_runs_278kg(study, design, measured):
 
 
 def test_backbone_table_from_stored_scores():
-    """The backbone table from results/sequence/: of its rows only Chronos-2 with a direct output fails
-    the in-range gate (M0's seed-median lift R^2 on the 95 and 180 kg folds, 0.917 and 0.893, minus 0.02); the LSTM
-    head's 278 kg four-gauge m = 5 ratio spans 0.919-0.967 over seeds; M0's d5 is 1."""
+    """The backbone table from results/sequence/: every row passes the in-range gate (M0's seed-median lift R^2 on the
+    95 and 180 kg folds, 0.917 and 0.893, minus 0.02); the LSTM head's 278 kg four-gauge m = 5 ratio spans 0.919-0.967
+    over seeds; M0's d5 is 1."""
     T = backbone_table().set_index("model")
-    assert T.index[~T.in_range_gate].tolist() == ["chronos2"]
+    assert T.in_range_gate.all()
     assert np.allclose(T.loc["lstm_head", ["ratio_278kg_m5_min", "ratio_278kg_m5_max"]].astype(float),
                        [0.919, 0.967], rtol=0, atol=5e-4)
     assert T.loc["M0", "d5_mean"] == 1
@@ -166,21 +163,6 @@ def test_sensitivity_table_from_stored_scores():
     assert np.isclose(T.loc["relu_tcn_bounded_head_steps30k", "ratio_278kg_m5_min"], 0.844, atol=5e-4)
 
 
-def test_sensitivity_shift_from_stored_scores():
-    """results/sequence/sensitivity_shift.csv, from the stored fits against the reported models of the same seed on the
-    278 kg fold at m = 5: width 128 raises the ratio in 14 of 15 seeds (mean +0.054), 30,000 steps barely moves it (mean
-    +0.019), both at once (post hoc) by +0.069, and 30,000 steps lowers the heads by 0.048 on average."""
-    T = shift_table(pd.read_csv(ROOT / "results" / "sequence" / "sensitivity.csv"),
-                    pd.read_csv(ROOT / "results" / "sequence" / "ratio.csv"))
-    stored = pd.read_csv(ROOT / "results" / "sequence" / "sensitivity_shift.csv")
-    assert T.drop(columns="mean_shift").equals(stored.drop(columns="mean_shift"))
-    assert np.allclose(T.mean_shift, stored.mean_shift, rtol=0, atol=1e-12)
-    shift = T.set_index(["variant", "head"])
-    assert shift.loc[("width128", False), ["seeds", "raised"]].tolist() == [15, 14]
-    assert np.allclose(shift.loc[[("width128", False), ("steps30k", False), ("width128_steps30k", False),
-                                  ("steps30k", True)], "mean_shift"], [0.054, 0.019, 0.069, -0.048], rtol=0, atol=5e-4)
-
-
 def test_heads_match_or_beat_the_statics_model_strain_on_278kg():
     """On the 278 kg fold every seed of the five statics heads reaches at least the lift-boom strain R2 of the
     statics model fitted on the same training runs (0.894-0.941 against 0.890-0.895), while the direct outputs fall to
@@ -207,22 +189,6 @@ def test_lstm_damage_gain_falls_below_its_mean_strain_gain():
                        rtol=0, atol=5e-4)
     assert (lstm.damage_gain_m5 < uniform).all()
     assert np.allclose([lstm.damage_gain_m5.min(), lstm.damage_gain_m5.max()], [0.686, 0.701], rtol=0, atol=5e-4)
-
-
-def test_ranking_holds_only_on_the_m5_damage_of_all_278kg_runs():
-    """results/sequence/ranking.csv, recomputed from the stored ratios and sweeps: d5(1.3) ranks the 278 kg m = 5 ratio
-    over all runs (rho 0.864 over 15 models, 0.70 over five backbone medians), but not at m = 3 (0.389, -0.10) nor on the
-    278 kg step runs at 90 bar (-0.064, -0.60), whose damage the two 100-bar runs do not dominate."""
-    stored = pd.read_csv(ROOT / "results" / "sequence" / "ranking.csv")
-    T = ranking()
-    assert T.drop(columns="rho").equals(stored.drop(columns="rho"))
-    assert np.allclose(T.rho, stored.rho, rtol=0, atol=1e-12)
-    rho = T.set_index(["ratio", "models"]).rho
-    expected = {("278 kg, m = 5", "direct, five backbones"): 0.864, ("278 kg, m = 5", "backbone medians"): 0.70,
-                ("278 kg, m = 3", "direct, five backbones"): 0.389, ("278 kg, m = 3", "backbone medians"): -0.10,
-                ("278 kg step runs at 90 bar, m = 5", "direct, five backbones"): -0.064,
-                ("278 kg step runs at 90 bar, m = 5", "backbone medians"): -0.60}
-    assert np.allclose([rho[k] for k in expected], list(expected.values()), rtol=0, atol=5e-4)
 
 
 def test_deficit_share_covers_the_five_direct_backbones():
@@ -259,44 +225,6 @@ def test_magnitude_input_gains_depend_on_pressure_magnitude(model_name):
     context = model.context_channels
     assert not np.allclose(model.inputs(scaled(x, 1.7))[:, :context], model.inputs(x)[:, :context])
     assert deviation_from_affine(model_name) > 0.01
-
-
-@pytest.mark.parametrize("model_name", ["lstm_revin", "transformer_revin"])
-def test_revin_control_is_proportional_to_pressure(model_name):
-    """The RevIN control has no additive pose term: y(1.3p) = 1.3 y(p)."""
-    model, x = untrained(model_name)
-    y, y_scaled = model.strain(x), model.strain(scaled(x, 1.3))
-    assert np.abs(y_scaled - 1.3 * y).max() / np.abs(y).max() < 1e-5
-
-
-def test_layer_without_layernorm_is_the_encoder_layer_with_identity_norms():
-    """In training, with the same dropout draws, the layer equals nn.TransformerEncoderLayer whose two LayerNorms are
-    replaced by the identity (the definition the reported models were trained with)."""
-    torch.manual_seed(0)
-    layer = EncoderLayerWithoutNorm(64, 4, 128, dropout=0.1, batch_first=True, norm_first=True)
-    reference = nn.TransformerEncoderLayer(64, 4, 128, dropout=0.1, batch_first=True, norm_first=True)
-    reference.load_state_dict(layer.state_dict(), strict=False)
-    reference.norm1, reference.norm2 = nn.Identity(), nn.Identity()
-    x = torch.randn(8, 32, 64)
-    torch.manual_seed(1)
-    y = layer(x)
-    torch.manual_seed(1)
-    assert torch.equal(y, reference(x))
-
-
-def test_transformer_without_layernorm_leaves_other_models_unchanged():
-    """Its prediction without gradients (the fused-kernel condition of nn.MultiheadAttention) equals the one with
-    gradients, and building and running it changes neither PyTorch's global attention setting nor the standard
-    Transformer's prediction."""
-    standard, x = untrained("transformer")
-    before = standard.strain(x)
-    model, _ = untrained("transformer_no_layernorm")
-    with torch.no_grad():
-        without_gradients = model(torch.tensor(model.inputs(x)[None, :512], dtype=torch.float32))
-    with_gradients = model(torch.tensor(model.inputs(x)[None, :512], dtype=torch.float32)).detach()
-    assert torch.equal(without_gradients, with_gradients)
-    assert torch.backends.mha.get_fastpath_enabled()
-    assert np.array_equal(standard.strain(x), before)
 
 
 INITIAL_WEIGHTS = """

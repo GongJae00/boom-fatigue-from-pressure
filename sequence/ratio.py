@@ -25,7 +25,7 @@ from damage.miner import damage_table, measured_damage
 from damage.ratio import ratio
 from data.runs import LIFT_GAUGES, RUN6, supply_pressure
 from data.study import WORKERS, load_study
-from sequence.models import MODELS, channel_fingerprint, channels
+from sequence.models import TABLE_MODELS, channel_fingerprint, channels
 from sequence.train import FOLDS, SEEDS, fold_runs, stored_record, training_runs
 from strain.inputs import map_inputs
 from strain.map import calibrate, make_design, r2
@@ -75,7 +75,7 @@ def main():
     fingerprint = channel_fingerprint([channels(r) for r in study.runs])
 
     predictions = {("M0", seed): {fold: m0_predictions(study, design, fold, seed) for fold in FOLDS} for seed in SEEDS}
-    for model in MODELS:
+    for model in TABLE_MODELS:
         for seed in SEEDS:
             predictions[model, seed] = {}
             for fold in FOLDS:

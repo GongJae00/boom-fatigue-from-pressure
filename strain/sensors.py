@@ -10,7 +10,7 @@ import pandas as pd
 
 from damage.miner import CELLS, CUTOFFS, EXPONENTS, measured_damage
 from damage.ratio import calibrated_damage, converged, ratio
-from data.draws import ninety_minute_draws
+from data.draws import twenty_run_draws
 from data.runs import LIFT_GAUGES
 from data.study import WORKERS, load_study
 from strain.inputs import SENSOR_SETS, map_inputs
@@ -22,13 +22,13 @@ RESULTS = Path(__file__).resolve().parents[1] / "results" / "strain"
 def main():
     study = load_study(WORKERS)
     D_meas = measured_damage(study.strain, WORKERS)
-    draws = ninety_minute_draws(study.payload, study.mode)
+    draws = twenty_run_draws(study.payload)
 
     rows = []
     for sensor_set in SENSOR_SETS:
         design = make_design(map_inputs(study.runs, sensor_set), study.strain)
-        D_out = calibrated_damage(design, [calibration for _, calibration in draws], WORKERS)
-        for (_, calibration), D_pred in zip(draws, D_out):
+        D_out = calibrated_damage(design, draws, WORKERS)
+        for calibration, D_pred in zip(draws, D_out):
             test = [i for i in range(len(study.runs)) if i not in calibration]
             for fc, m in CELLS:
                 rows.append(dict(sensor_set=sensor_set, inputs=design.Z[0].shape[1], fc=fc, m=m,

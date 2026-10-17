@@ -1,5 +1,0 @@
-variant,head,seeds,raised,mean_shift
-steps30k,False,15,9,0.018683131586204337
-width128,False,15,14,0.05390197513070376
-steps30k,True,15,3,-0.04757237006060409
-width128_steps30k,False,15,12,0.0686085153379425

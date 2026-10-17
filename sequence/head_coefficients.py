@@ -5,15 +5,8 @@ sum_i p_i / sd_i G_i(t) + H(t) (sequence.models.StaticsHead). On run 6, the 1.6 
 every head but the LSTM's over-predicts the four-gauge m = 5 damage. For each head of the 180 kg fold and each seed
 this records, on run 6 and on the fold's other 180 kg runs:
 
-  rod_pressure    the largest |PB1| / sd of the lift cylinder's rod-side pressure, sd over the model's training runs
-                  (the head's pressure input), on run 6 and over every other run of the study
   ratio_stored    the four-gauge m = 5 damage ratio at fc 5 Hz of the head as trained, the run6_all_m5 of sequence.ratio
                   up to the order of float32 operations (here the bound is applied per window before averaging)
-  ratio_clipped   the same with G and H clipped, sample by sample, to the 0.5-99.5 % range they take on the other
-                  180 kg runs: a post hoc diagnostic of how the ratio moves when the coefficients are held to their
-                  ordinary range, not a test of the cause
-
-The clipping uses the held-out 180 kg runs themselves, so it is a diagnosis, not a method: a post hoc analysis.
 
     SEQUENCE_MODELS_DIR=... python -m sequence.head_coefficients
 
@@ -27,7 +20,7 @@ import pandas as pd
 import torch
 
 from damage.miner import CUTOFFS, damage_table, measured_damage
-from data.runs import PRESSURES, RUN6
+from data.runs import RUN6
 from data.study import WORKERS, load_study
 from sequence.models import MODELS, channel_fingerprint, channels
 from sequence.networks import windowed
@@ -36,7 +29,6 @@ from sequence.train import SEEDS, deterministic_cuda, stored_state
 RESULTS = Path(__file__).resolve().parents[1] / "results" / "sequence"
 HEADS = ["lstm_head", "transformer_bounded_head", "mamba2_bounded_head", "lti_ssm_bounded_head", "relu_tcn_bounded_head"]
 FOLD = 180
-ROD_PRESSURE = PRESSURES.index("PB1[bar]")
 
 
 def coefficients(model, inputs, device):
@@ -89,28 +81,11 @@ def main():
             model.to(device)
             coef = {i: coefficients(model, inputs[i], device) for i in [run6] + others}
 
-            G_others = np.concatenate([coef[i][1] for i in others])
-            H_others = np.concatenate([coef[i][2] for i in others])
-            G_low, G_high = np.quantile(G_others, [0.005, 0.995], axis=0)
-            H_low, H_high = np.quantile(H_others, [0.005, 0.995], axis=0)
-
-            def clipped(p, G, H):
-                return p, np.clip(G, G_low, G_high), np.clip(H, H_low, H_high)
-
             runs = [run6] + others
-            strains = [strain(model, *coef[i]) for i in runs] + [strain(model, *clipped(*coef[i])) for i in runs]
-            D = pool.map(damage_table, strains)
-            D_stored, D_clipped = dict(zip(runs, D[:len(runs)])), dict(zip(runs, D[len(runs):]))
-
-            rod_pressure = [np.abs(x[:, ROD_PRESSURE]).max() / model.pressure_sd[ROD_PRESSURE].item() for x in run_channels]
-            rows.append(dict(
-                model=name, seed=seed,
-                run6_rod_pressure=rod_pressure[run6],
-                others_rod_pressure=max(v for i, v in enumerate(rod_pressure) if i != run6),
-                run6_ratio_stored=damage_ratio([D_stored[run6]], [D_meas[run6]]),
-                run6_ratio_clipped=damage_ratio([D_clipped[run6]], [D_meas[run6]]),
-                others_ratio_stored=damage_ratio([D_stored[i] for i in others], [D_meas[i] for i in others]),
-                others_ratio_clipped=damage_ratio([D_clipped[i] for i in others], [D_meas[i] for i in others])))
+            D_stored = dict(zip(runs, pool.map(damage_table, [strain(model, *coef[i]) for i in runs])))
+            rows.append(dict(model=name, seed=seed,
+                             run6_ratio_stored=damage_ratio([D_stored[run6]], [D_meas[run6]]),
+                             others_ratio_stored=damage_ratio([D_stored[i] for i in others], [D_meas[i] for i in others])))
             print(rows[-1], flush=True)
     pool.close()
 

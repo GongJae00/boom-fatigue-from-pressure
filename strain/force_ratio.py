@@ -8,8 +8,7 @@ force ratio      the net lift-cylinder force of each sample (physics.lift_force)
                  samples in the same pose bin; 180 kg is the payload the pressure-scaling test scales (sequence/scaling.py).
                  A bin gives ratios only when the 180 kg runs hold at least REFERENCE_SAMPLES samples in it (about 1 s)
                  and their median force exceeds MIN_FORCE in magnitude, so that the reference is neither a passing
-                 sample nor a near-zero divisor. Quantiles per payload, and for 278 kg per supply pressure (PS in the
-                 run name), since its runs at 100-130 bar have no counterpart in the training step runs.
+                 sample nor a near-zero divisor. Quantiles per payload.
 envelope         per held-out payload and quantity (net lift force and the four chamber pressures), the share of its
                  samples above the largest value the other payloads reach in the same pose bin, among bins where those
                  hold at least REFERENCE_SAMPLES samples; samples in other bins count as not covered.
@@ -21,8 +20,8 @@ pressure direction   p/|p| (the four chamber pressures over their vector norm, s
                  training sample (a seeded draw of at most 400,000 training and 50,000 held-out samples). The sets are
                  each payload against the others, and run 6 and the other 180 kg runs against the runs without 180 kg.
 
-Run as `python -m strain.force_ratio`; writes results/strain/force_ratio.csv, force_ratio_supply.csv,
-same_pose_envelope.csv, cycles_beyond_training.csv and pressure_direction_coverage.csv.
+Run as `python -m strain.force_ratio`; writes results/strain/force_ratio.csv, same_pose_envelope.csv,
+cycles_beyond_training.csv and pressure_direction_coverage.csv.
 """
 from multiprocessing import get_context
 from pathlib import Path
@@ -32,7 +31,7 @@ import pandas as pd
 from scipy.spatial import cKDTree
 
 from damage.miner import EXPONENTS, cycles
-from data.runs import GAUGE_NAMES, PRESSURES, RUN6, supply_pressure
+from data.runs import GAUGE_NAMES, PRESSURES, RUN6
 from data.study import WORKERS, load_study
 from strain.physics import lift_force, pose_bin
 
@@ -61,17 +60,6 @@ def same_pose_force_ratio(runs):
 
 def quantile_row(ratio):
     return dict(samples_compared=len(ratio), **{f"ratio_p{round(100 * q):02d}": np.quantile(ratio, q) for q in QUANTILES})
-
-
-def force_ratio_by_supply(runs, held=278):
-    """One row per supply pressure of the held-out payload's runs, against the same 180 kg reference."""
-    rows = []
-    for ps in sorted({supply_pressure(r.name) for r in runs if r.payload == held}):
-        subset = [r for r in runs if r.payload == REFERENCE_PAYLOAD
-                  or (r.payload == held and supply_pressure(r.name) == ps)]
-        rows.append(dict(payload=held, supply_pressure=ps, runs=sum(r.payload == held for r in subset),
-                         **quantile_row(same_pose_force_ratio(subset)[held])))
-    return pd.DataFrame(rows)
 
 
 def same_pose_envelope(runs):
@@ -165,10 +153,6 @@ def main():
     T = pd.DataFrame(rows)
     T.to_csv(RESULTS / "force_ratio.csv", index=False)
     print(T.round(3).to_string(index=False))
-
-    S = force_ratio_by_supply(runs)
-    S.to_csv(RESULTS / "force_ratio_supply.csv", index=False)
-    print(S.round(3).to_string(index=False))
 
     E = same_pose_envelope(runs)
     E.to_csv(RESULTS / "same_pose_envelope.csv", index=False)

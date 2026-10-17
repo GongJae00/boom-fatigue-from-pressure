@@ -1,6 +1,5 @@
-"""The sequence networks: a patch Transformer encoder, the same encoder without LayerNorm, a two-layer bidirectional
-LSTM, a bidirectional Mamba-2 network with and without selection (an LTI state-space model), a ReLU dilated
-convolution network (TCN), and a TCN that is homogeneous of degree one in the pressures at fixed angles.
+"""The sequence networks: a patch Transformer encoder, a two-layer bidirectional LSTM, a bidirectional Mamba-2 network
+with and without selection (an LTI state-space model), and a ReLU dilated convolution network (TCN).
 
 Each maps a batch of windows [batch, window, channels] to [batch, window, outputs]. A whole run is predicted from
 overlapping windows (`windowed`).
@@ -13,52 +12,22 @@ from torch import nn
 from torch.nn import functional as F
 
 # Samples per window, in training and in prediction.
-WINDOW = {"transformer": 512, "transformer_no_layernorm": 512, "lstm": 256, "mamba2": 256, "lti_ssm": 256,
-          "relu_tcn": 256, "homogeneous_tcn": 256}
+WINDOW = {"transformer": 512, "lstm": 256, "mamba2": 256, "lti_ssm": 256, "relu_tcn": 256}
 PATCH = 16  # samples per Transformer token
 DILATIONS = (1, 2, 4, 8, 16, 1, 2, 4, 8, 16)  # TCN layers, kernel 3: receptive field 125 samples (2.2 s)
 CHUNK = 64  # samples per chunk of the state-space scan
 
 
-class EncoderLayerWithoutNorm(nn.TransformerEncoderLayer):
-    """The pre-norm encoder layer with its two LayerNorms removed: x + attention(x), then x + feed-forward(x), so
-    both branches read the tokens at their own amplitude.
-
-    The attention is nn.MultiheadAttention's general computation, F.multi_head_attention_forward on token-first
-    tensors, in training and in evaluation alike. Called as a module in evaluation, nn.MultiheadAttention switches to
-    a fused kernel that rounds differently in the last bits; the reported models without LayerNorm were selected and
-    evaluated with the general computation.
-    """
-
-    def __init__(self, *args, **kwargs):
-        super().__init__(*args, **kwargs)
-        del self.norm1, self.norm2
-
-    def forward(self, src, src_mask=None, src_key_padding_mask=None, is_causal=False):
-        attention = self.self_attn
-        tokens = src.transpose(0, 1)  # [token, batch, width], passed once as query, key and value
-        attended = F.multi_head_attention_forward(
-            tokens, tokens, tokens, attention.embed_dim, attention.num_heads,
-            attention.in_proj_weight, attention.in_proj_bias, attention.bias_k, attention.bias_v,
-            attention.add_zero_attn, attention.dropout, attention.out_proj.weight, attention.out_proj.bias,
-            training=self.training, need_weights=False)[0]
-        x = src + self.dropout1(attended.transpose(0, 1))
-        return x + self.dropout2(self.linear2(self.dropout(self.activation(self.linear1(x)))))
-
-
 class PatchTransformer(nn.Module):
     """PatchTST-style encoder: each token embeds 16 consecutive samples of every channel; learned position
     embeddings, three pre-norm encoder layers (width 64, 4 attention heads, feed-forward twice the width, dropout 0.1),
-    and a linear readout of each token back to its 16 samples. With layer_norm=False the encoder layers have no
-    LayerNorm (EncoderLayerWithoutNorm); the parameters are initialised from the same random draws. Another width is
-    used only by sequence.sensitivity."""
+    and a linear readout of each token back to its 16 samples. Another width is used only by sequence.sensitivity."""
 
-    def __init__(self, channels, outputs, layer_norm=True, width=64):
+    def __init__(self, channels, outputs, width=64):
         super().__init__()
         self.embed = nn.Linear(channels * PATCH, width)
         self.position = nn.Parameter(torch.zeros(WINDOW["transformer"] // PATCH, width))
-        encoder_layer = nn.TransformerEncoderLayer if layer_norm else EncoderLayerWithoutNorm
-        layer = encoder_layer(width, 4, 2 * width, dropout=0.1, batch_first=True, norm_first=True)
+        layer = nn.TransformerEncoderLayer(width, 4, 2 * width, dropout=0.1, batch_first=True, norm_first=True)
         self.encoder = nn.TransformerEncoder(layer, 3, enable_nested_tensor=False)  # three copies of `layer`
         self.readout = nn.Linear(width, outputs * PATCH)
         self.outputs = outputs
@@ -227,13 +196,13 @@ class Mamba2(nn.Module):
 
 class DilatedTCN(nn.Module):
     """Non-causal dilated convolutions over time: a 1x1 input convolution to `width` channels, residual layers
-    u + conv_d(ReLU(u)) (kernel 3, the dilations d of `dilations`, zero padding at the window's edges) and a 1x1 readout.
+    u + conv_d(ReLU(u)) (kernel 3, the dilations d of DILATIONS, zero padding at the window's edges) and a 1x1 readout.
     No attention and no normalisation: piecewise linear in the inputs, with biases."""
 
-    def __init__(self, channels, outputs, width=64, dilations=DILATIONS):
+    def __init__(self, channels, outputs, width=64):
         super().__init__()
         self.embed = nn.Conv1d(channels, width, 1)
-        self.layers = nn.ModuleList(nn.Conv1d(width, width, 3, dilation=d, padding=d) for d in dilations)
+        self.layers = nn.ModuleList(nn.Conv1d(width, width, 3, dilation=d, padding=d) for d in DILATIONS)
         self.readout = nn.Conv1d(width, outputs, 1)
 
     def forward(self, x):
@@ -243,39 +212,8 @@ class DilatedTCN(nn.Module):
         return self.readout(u).transpose(1, 2)
 
 
-class HomogeneousTCN(nn.Module):
-    """y = readout(z_L) + h(theta), with z_L of degree one in the pressures p at fixed angles theta, so that
-    y(lambda p, theta) - h(theta) = lambda (y(p, theta) - h(theta)) for lambda > 0.
-
-    Inputs: the four pressures divided by their training sd and not centred, then the two standardised angles.
-    Pressure path, the DilatedTCN layout with every bias removed: z_0 = W p, z_l = z_{l-1} + conv_l(ReLU(gamma_l z_{l-1})),
-    readout(z_L). Each step is linear or positively homogeneous (ReLU), and zero padding scales with p. The angles enter
-    the pressure path only as the multiplicative channel scales gamma_l(theta) = 1 + (pose output), and enter the output
-    additively only through h(theta). Both come from a pose TCN (width 16, five layers, biased) that reads the angles
-    alone."""
-
-    def __init__(self, channels, outputs, width=64):
-        super().__init__()
-        self.width = width
-        self.embed = nn.Conv1d(4, width, 1, bias=False)
-        self.layers = nn.ModuleList(nn.Conv1d(width, width, 3, dilation=d, padding=d, bias=False) for d in DILATIONS)
-        self.readout = nn.Conv1d(width, outputs, 1, bias=False)
-        self.pose = DilatedTCN(channels - 4, len(DILATIONS) * width + outputs, width=16, dilations=DILATIONS[:5])
-
-    def forward(self, x):
-        pose = self.pose(x[..., 4:]).transpose(1, 2)  # [batch, channel, time], from the angles alone
-        gammas = 1 + pose[:, :len(self.layers) * self.width].reshape(len(x), len(self.layers), self.width, -1)
-        pose_term = pose[:, len(self.layers) * self.width:]
-
-        z = self.embed(x[..., :4].transpose(1, 2))
-        for gamma, conv in zip(gammas.unbind(1), self.layers):
-            z = z + conv(F.relu(gamma * z))
-        return (self.readout(z) + pose_term).transpose(1, 2)
-
-
-NETWORKS = {"transformer": PatchTransformer, "transformer_no_layernorm": partial(PatchTransformer, layer_norm=False),
-            "lstm": BiLSTM, "mamba2": Mamba2, "lti_ssm": partial(Mamba2, selective=False), "relu_tcn": DilatedTCN,
-            "homogeneous_tcn": HomogeneousTCN}
+NETWORKS = {"transformer": PatchTransformer, "lstm": BiLSTM, "mamba2": Mamba2, "lti_ssm": partial(Mamba2, selective=False),
+            "relu_tcn": DilatedTCN}
 
 
 def windowed(predict, x, window):

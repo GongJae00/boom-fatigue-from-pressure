@@ -6,11 +6,10 @@ import pandas as pd
 import pytest
 
 from calibration.fresh_draws import DRAWS, pass_rate
-from calibration.light_to_heavy import lift_force_coverage, light_to_heavy_ratios
 from damage.miner import CELLS, damage_table
 from damage.ratio import (calibrated_damage, converged, damage_share_table, gauge_ratio_table, held_out_payload,
                           payload_ratio_table, per_run_ratio_table, ratio, ratio_table, without_largest_runs_table)
-from data.draws import budget_draws, fresh_spread_draws, ninety_minute_draws
+from data.draws import budget_draws, fresh_spread_draws, twenty_run_draws
 from data.runs import LIFT_GAUGES
 from data.study import WORKERS
 from strain.inputs import map_inputs
@@ -77,24 +76,23 @@ def calibration_ratios(study, design, measured, gauges, calibrations):
                       for fc, m in CELLS] for d, runs in zip(D, calibrations)])
 
 
-def ninety_minute_ratios(study, design, measured, gauges):
-    """Aggregate ratio over the runs outside each of the 30 ninety-minute calibrations: [draw, (fc, m)]."""
-    draws = ninety_minute_draws(study.payload, study.mode)
-    return calibration_ratios(study, design, measured, gauges, [runs for _, runs in draws])
+def twenty_run_ratios(study, design, measured, gauges):
+    """Aggregate ratio over the runs outside each of the 30 calibrations on 20 runs: [draw, (fc, m)]."""
+    return calibration_ratios(study, design, measured, gauges, twenty_run_draws(study.payload))
 
 
-def test_budget_ninety_minute_median(study, design, measured):
-    """Calibration budget, strategy spread, K = 20 (about 90 min): median ratio 0.97 / 0.97 / 0.92 / 0.96 at (fc, m) =
+def test_budget_twenty_run_median(study, design, measured):
+    """Calibration budget, K = 20: median ratio 0.97 / 0.97 / 0.92 / 0.96 at (fc, m) =
     (2, 3), (2, 5), (5, 3), (5, 5), with every draw within +-20%."""
-    r = ninety_minute_ratios(study, design, measured, slice(None))
+    r = twenty_run_ratios(study, design, measured, slice(None))
     assert np.all(np.abs(np.median(r, 0) - [0.97, 0.97, 0.92, 0.96]) < 0.005)
     assert np.allclose(np.mean((r >= 0.8) & (r <= 1.2), 0), [1.0, 1.0, 1.0, 1.0])
 
 
 def test_budget_spread_ten_runs_converges(study, design, measured):
-    """Calibration budget, strategy spread, K = 10 (about 44 min): the four-gauge ratio converges in all four (fc, m)
+    """Calibration budget, K = 10 (about 44 min): the four-gauge ratio converges in all four (fc, m)
     cells; at m = 5, 28 of 30 draws lie within +-20 % at fc 2 Hz and 27 of 30, the least that converges, at fc 5 Hz."""
-    draws = [runs for strategy, K, runs in budget_draws(study.payload, study.mode) if strategy == "spread" and K == 10]
+    draws = [runs for K, runs in budget_draws(study.payload) if K == 10]
     r = calibration_ratios(study, design, measured, slice(None), draws)
     assert [converged(r[:, c]) for c in range(len(CELLS))] == [True, True, True, True]
     assert np.allclose(np.mean((r >= 0.8) & (r <= 1.2), 0), [1.0, 28 / 30, 1.0, 27 / 30])
@@ -105,31 +103,13 @@ def test_budget_spread_ten_runs_converges(study, design, measured):
     ("pressures_pose", 0.92, 0.96, True),
 ])
 def test_sensor_set_lift_median(study, measured, sensor_set, median_m3, median_m5, converges):
-    """Sensor sets: lift-boom aggregate over the 30 ninety-minute maps, fc 5 Hz, m = 3 and 5, and whether it converges
+    """Sensor sets: lift-boom aggregate over the 30 calibrations on 20 runs, fc 5 Hz, m = 3 and 5, and whether it converges
     at both m."""
     design = make_design(map_inputs(study.runs, sensor_set), study.strain)
-    r = ninety_minute_ratios(study, design, measured, LIFT_GAUGES)
+    r = twenty_run_ratios(study, design, measured, LIFT_GAUGES)
     assert abs(np.median(r[:, 2]) - median_m3) < 0.005
     assert abs(np.median(r[:, 3]) - median_m5) < 0.005
     assert (converged(r[:, 2]) and converged(r[:, 3])) == converges
-
-
-def test_light_to_heavy_278kg(study, design, measured):
-    """M0 on 30 draws of 10 runs of 95 kg only, scored on the 278 kg runs, four gauges, fc 5 Hz, m = 5: median ratio
-    0.969, with 26 of 30 draws within +-20 %, so this cell misses the convergence criterion (verdict: partial). The
-    278 kg medians span 0.923-0.992 over the four cells, while the 180 kg medians at m = 5 are 1.182 (fc 2 Hz) and 1.125
-    (fc 5 Hz). The 278 kg lift-cylinder force has 1.734 times the 95 kg median, and 42.9 % of its samples exceed the
-    95 kg 99.5th percentile but only 0.13 % its maximum."""
-    T = pd.DataFrame(light_to_heavy_ratios(study, design, measured))
-    r = T[(T.payload == 278) & (T.fc == 5) & (T.m == 5)].ratio
-    assert abs(r.median() - 0.969) < 5e-4
-    assert r.between(.8, 1.2).sum() == 26
-    medians = T.groupby(["payload", "fc", "m"]).ratio.median()
-    assert np.allclose([medians[278].min(), medians[278].max()], [0.923, 0.992], rtol=0, atol=5e-4)
-    assert np.allclose([medians[180, 2, 5], medians[180, 5, 5]], [1.182, 1.125], rtol=0, atol=5e-4)
-    coverage = lift_force_coverage(study).set_index("payload").loc[278]
-    assert np.allclose(coverage[["median_force_ratio", "share_above_light_q995", "share_above_light_max"]],
-                       [1.734, 0.429, 0.0013], rtol=0, atol=5e-4)
 
 
 @pytest.mark.parametrize("seed, within_m5, rate", [(404, [29 / 30, 0.98], 0.99225), (505, [0.96, 74 / 75], 0.95455)])

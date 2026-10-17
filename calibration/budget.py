@@ -1,9 +1,7 @@
 """Calibration budget: how many gauged runs the statics model needs.
 
-data/draws.py draws the budget-curve sets for five strategies from one generator; only the spread draws (runs spread
-as evenly as possible over 95, 180 and 278 kg) are evaluated here, and the other strategies stay in the generator so
-that these draws remain the fixed-in-advance ones. For each spread draw of K = 1, 2, 5, 10 or 20 runs (K = 1: every pool
-run once), the model fitted on the draw predicts every other run, and per (fc, m) the four-gauge damage ratio over
+For each draw of data.draws.budget_draws, K = 1, 2, 5, 10 or 20 runs spread as evenly as possible over 95, 180 and
+278 kg (K = 1: every pool run once), the model fitted on the draw predicts every other run, and per (fc, m) the four-gauge damage ratio over
 those runs is recorded. A size converges when its draws meet damage.ratio.converged in all four (fc, m) cells.
 Run as `python -m calibration.budget`; writes results/calibration/budget_draws.csv.gz (per draw and (fc, m)) and
 results/calibration/budget.csv (the smallest converging K and the median calibration minutes of its draws).
@@ -23,11 +21,6 @@ from strain.map import make_design
 RESULTS = Path(__file__).resolve().parents[1] / "results" / "calibration"
 
 
-def spread_draws(payload, mode):
-    """(K, runs) of the spread strategy, with the K = 1 singles that every strategy shares."""
-    return [(K, runs) for strategy, K, runs in budget_draws(payload, mode) if strategy in ("single", "spread")]
-
-
 def runs_to_converge(T):
     """(smallest K whose draws converge in all four (fc, m) cells, median calibration minutes of those draws)."""
     for K in sorted(T.calibration_runs.unique()):
@@ -41,7 +34,7 @@ def main():
     study = load_study(WORKERS)
     design = make_design(map_inputs(study.runs, "pressures_pose"), study.strain)
     measured = measured_damage(study.strain, WORKERS)
-    draws = spread_draws(study.payload, study.mode)
+    draws = budget_draws(study.payload)
     D_out = calibrated_damage(design, [runs for _, runs in draws], WORKERS)
 
     rows = []

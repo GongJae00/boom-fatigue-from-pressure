@@ -17,9 +17,8 @@ was trained: `under-predicts` when every seed's m = 5 ratio lies below ALLOWANCE
 at both m lies in ALLOWANCE_BAND, `partial` otherwise.
 
 Run as `SEQUENCE_MODELS_DIR=... python -m sequence.sensitivity train` on a CUDA GPU (a job whose record exists is
-skipped), then `SEQUENCE_MODELS_DIR=... python -m sequence.sensitivity score`; writes results/sequence/sensitivity.csv,
-results/sequence/sensitivity_table.csv and results/sequence/sensitivity_shift.csv: per variant, direct models and heads
-apart, how the 278 kg m = 5 ratio moves from the reported model of the same seed.
+skipped), then `SEQUENCE_MODELS_DIR=... python -m sequence.sensitivity score`; writes results/sequence/sensitivity.csv
+and results/sequence/sensitivity_table.csv.
 """
 import argparse
 from functools import partial
@@ -32,12 +31,11 @@ import torch
 from damage.miner import measured_damage
 from data.runs import RUN6
 from data.study import WORKERS, load_study
-from sequence.models import MODELS, Direct, channel_fingerprint, channels
+from sequence.models import DIRECT, MODELS, Direct, channel_fingerprint, channels
 from sequence.ratio import RESULTS, fold_row, prediction_damage, training_supply_runs
 from sequence.table import ALLOWANCE_BAND, GATE_MARGIN
 from sequence.train import FOLDS, SEEDS, STEPS, deterministic_cuda, fold_runs, job, models_dir, stored_record
 
-DIRECT = ["transformer", "lstm", "mamba2", "lti_ssm", "relu_tcn"]
 HEADS = ["transformer_bounded_head", "lstm_head", "mamba2_bounded_head", "lti_ssm_bounded_head",
          "relu_tcn_bounded_head"]
 LONG_STEPS, WIDE = 30_000, 128
@@ -109,7 +107,6 @@ def score():
     S = summary(T, ratio)
     S.to_csv(RESULTS / "sensitivity_table.csv", index=False)
     print(S.round(3).to_string(index=False))
-    shift_table(T, ratio).to_csv(RESULTS / "sensitivity_shift.csv", index=False)
 
 
 def summary(T, ratio):
@@ -131,18 +128,6 @@ def summary(T, ratio):
                    verdict=verdict(heavy.all_m3, heavy.all_m5))
         rows.append(row)
     return pd.DataFrame(rows)
-
-
-def shift_table(T, ratio):
-    """Per variant, direct models and heads apart: how the 278 kg four-gauge m = 5 ratio moves from the reported model
-    of the same seed, as the number of seeds it rises in and the mean change."""
-    heavy = T[T.fold == 278]
-    reported = ratio[ratio.fold == 278].set_index(["model", "seed"]).all_m5
-    heavy = heavy.assign(head=heavy.reported.isin(HEADS),
-                         shift=heavy.all_m5.to_numpy() - reported.loc[list(zip(heavy.reported, heavy.seed))].to_numpy())
-    return heavy.groupby(["variant", "head"], sort=False).agg(
-        seeds=("shift", "size"), raised=("shift", lambda change: int((change > 0).sum())),
-        mean_shift=("shift", "mean")).reset_index()
 
 
 def main():

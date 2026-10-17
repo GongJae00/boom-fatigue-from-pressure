@@ -12,14 +12,13 @@ same-pose lift force of 278 kg relative to 180 kg (strain/force_ratio.py), again
   the pressures.
 - damage gain: [D(y_s) / D(y_1)] / [D(M0_s) / D(M0_1)], D summed over the runs and lift gauges at fc 5 Hz, m = 3 and 5:
   1 when the model's damage grows like M0's.
-- Transformer, with and without LayerNorm: the strain gains of its linear path and of its branches (networks.py),
-  which sum to g.
+- Transformer: the strain gains of its linear path and of its branches (networks.py), which sum to g.
 - LSTM: the share of top-layer hidden outputs with |h| > 0.9, where tanh saturates (non-overlapping windows).
 For each of the five direct backbones, the share of the 278 kg lift-boom deficit that the sweep explains is
 (1 - damage gain at s = 1.3) / (1 - 278 kg lift ratio / M0's), per m, from seed medians of the stored sweep and
 results/sequence/ratio.csv, on the reported sweep and on the first one (run 6 allowed).
 With --with-run6 the twelve runs are drawn as fixed before the sweep was run, with run 6 allowed (it is drawn), for
-M0 and the five direct backbones; the ranking threshold rho >= 0.7 was set on that set (sequence.table reports both).
+M0 and the five direct backbones.
 Run as `SEQUENCE_MODELS_DIR=... python -m sequence.scaling --with-run6`, then `python -m sequence.scaling`, both after
 `sequence.ratio` on the same models: the first writes results/sequence/scaling_with_run6.csv, the second
 results/sequence/scaling.csv and, from both sweeps, results/sequence/scaling_deficit.csv.
@@ -35,9 +34,8 @@ import torch
 from damage.miner import CUTOFFS, damage_table
 from data.runs import INCLINOMETERS, LIFT_GAUGES, PRESSURES, RUN6
 from data.study import WORKERS, load_study
-from sequence.models import MODELS, channel_fingerprint, channels
+from sequence.models import DIRECT, MODELS, TABLE_MODELS, channel_fingerprint, channels
 from sequence.networks import windowed
-from sequence.table import DIRECT_BACKBONES
 from sequence.train import SEEDS, stored_state, training_runs
 from strain.inputs import map_inputs, pressure_pose
 from strain.map import fit, make_design
@@ -116,7 +114,7 @@ def model_sweep(spec):
     for s in SCALES:
         for i in runs:
             x = scaled(run_channels[i], s)
-            if name in ("transformer", "transformer_no_layernorm"):
+            if name == "transformer":
                 # Formed from its two parts, so that the gains reported for the parts add up to g.
                 parts = windowed(model.network.linear_path_and_branches,
                                  torch.tensor(model.inputs(x), dtype=torch.float32), model.window)
@@ -134,7 +132,7 @@ def model_sweep(spec):
                 saturated[i, s] = np.mean(np.abs(hidden) > 0.9)
 
     extra = {}
-    if name in ("transformer", "transformer_no_layernorm"):
+    if name == "transformer":
         extra = {s: dict(g_linear_path=scaling_gain(linear, pressure_part, s),
                          g_branches=scaling_gain(branches, pressure_part, s))
                  for s in SCALES if s != 1.0}
@@ -152,7 +150,7 @@ def deficit_explained(sweep="reselected"):
     T = pd.read_csv(RESULTS / SWEEPS[sweep])
     ratios = pd.read_csv(RESULTS / "ratio.csv")
     rows = []
-    for name in DIRECT_BACKBONES:
+    for name in DIRECT:
         row = dict(sweep=sweep, model=name)
         for m in (3, 5):
             gain = T[(T.model == name) & (T.s == 1.3)][f"damage_gain_m{m}"].median()
@@ -188,7 +186,7 @@ def main(with_run6=False):
     D_m0 = {k: lift_damage(v) for k, v in m0.items()}
 
     rows = sweep_rows("M0", -1, m0)
-    names = DIRECT_BACKBONES if with_run6 else MODELS
+    names = DIRECT if with_run6 else TABLE_MODELS
     with get_context("fork").Pool(WORKERS) as pool:
         for model_rows in pool.map(model_sweep, [(name, seed) for name in names for seed in SEEDS]):
             rows += model_rows
