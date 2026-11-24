@@ -28,8 +28,8 @@ via a Statics-Based Output Structure</h2>
 
 <br>
 
-<p align="center"><img src="figures/overview.png" width="100%" alt="PATU655 크레인과 센서 위치, 정역학 모델, 직접 출력, 정역학 헤드의 세 가지 변형률 추정, 하중 하나를 보류하고 레인플로 계수법과 Miner 법칙으로 손상비를 구하는 손상도 시험"><br>
-<b>Fig. 1</b> 변형률 추정기와 고하중 손상도 시험</p>
+<p align="center"><img src="figures/overview.png" width="100%" alt="PATU655 크레인과 센서 위치, 그리고 정역학 모델, 직접 출력, 정역학 헤드의 세 가지 변형률 추정"><br>
+<b>Fig. 1</b> 크레인 센서와 변형률 추정기</p>
 
 <br>
 
@@ -82,7 +82,8 @@ flowchart LR
 | 손상 이득 d<sub>5</sub> | `sequence/scaling.py` | `damage_gain_m5` |
 
 `data/runs.py`는 경사각의 스파이크를 제거한 뒤 차단 주파수 2 Hz의 2차 Butterworth 영위상 저역 통과 필터로 거른다. 이
-필터는 6번 운전에서 정역학 모델의 과대 추정 원인을 조사하며 정한 것이다. LSTM 헤드를 뺀 네 헤드는 계수를 tanh로
+필터는 6번 운전에서 정역학 모델의 과대 추정 원인을 조사하며 정한 것이다. 차단 주파수를 바꾸거나 필터를 뺀 결과는
+`statics/cutoff.py`(1–5 Hz와 필터 없음)와 `sequence/cutoff.py`(1 Hz와 필터 없음, 278 kg과 180 kg 보류)가 낸다. LSTM 헤드를 뺀 네 헤드는 계수를 tanh로
 제한하며, 결과 파일에서는 `*_bounded_head`로 적는다. 결과 파일의 열 값은 다음과 같다.
 
 - `in_range_gate`: 보류 하중 95 kg과 180 kg에서 리프트 붐 R²의 시드 중앙값이 정역학 모델보다 0.02 넘게 낮지 않다는
@@ -117,7 +118,8 @@ Table 2와 Table 3의 90 bar 열과 278 kg 변형률 R² 열은 사후 분석이
 
 ```sh
 uv sync
-export PATU655_DIR=/path/to/PATU655Stress SEQUENCE_MODELS_DIR=/path/to/models OMP_NUM_THREADS=1
+export PATU655_DIR=/path/to/PATU655Stress
+export SEQUENCE_MODELS_DIR=/path/to/models OMP_NUM_THREADS=1
 
 uv run python -m data.force_ratio                # 2.1절, Table 1
 uv run python -m data.angle_spectrum             # 2.1절, 5.3절
@@ -128,6 +130,7 @@ uv run python -m statics.validation              # 3.2절, Fig. 2(a), Table 1
 uv run python -m statics.calibration             # 3.3절
 uv run python -m statics.fresh_draws             # 3.3절, Fig. 2(b)
 uv run python -m statics.sensors                 # 3.3절
+uv run python -m statics.cutoff                  # 3.2절
 
 uv run python -m sequence.train                  # GPU
 uv run python -m sequence.score                  # 4.2절, 5.2절, Table 2–3, Fig. 3
@@ -138,6 +141,8 @@ uv run python -m sequence.composition            # 5.2절
 uv run python -m sequence.head_coefficients      # GPU, 5.3절
 uv run python -m sequence.sensitivity train      # GPU
 uv run python -m sequence.sensitivity score      # 4.2절, 5.2절
+uv run python -m sequence.cutoff train           # GPU
+uv run python -m sequence.cutoff score           # 5.2절, 5.3절
 uv run python -m sequence.seed_check train       # GPU
 uv run python -m sequence.seed_check score       # 5.2절(사후 분석)
 

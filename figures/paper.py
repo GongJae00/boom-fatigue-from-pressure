@@ -51,11 +51,12 @@ RESULTS, FIGS, TABLES = ROOT / "results", ROOT / "paper" / "figs", ROOT / "paper
 MM = 1 / 25.4
 COLUMN = 80 * MM
 INK, MUTED, GRID, BAND = "#1b1b1b", "#5a5955", "#dcdad5", "#eeede9"
-STATICS, DIRECT, HEAD, LIGHT = INK, "#9a9893", "#3b6ea8", "#c9c7c1"
+TEXT, TICK = 9, 8.5  # pt, the labels and tick labels of every figure; reviewer 1 found 7-7.5 pt too small
+STATICS, DIRECT, HEAD, LIGHT = INK, MUTED, "#3b6ea8", "#c9c7c1"
 plt.rcParams.update({
     "font.family": "serif", "font.serif": ["Times New Roman", "Liberation Serif"], "mathtext.fontset": "stix",
-    "font.size": 8, "axes.labelsize": 8, "axes.titlesize": 8, "xtick.labelsize": 7.5, "ytick.labelsize": 7.5,
-    "legend.fontsize": 7.5, "axes.linewidth": 0.7, "xtick.major.width": 0.7, "ytick.major.width": 0.7,
+    "font.size": TEXT, "axes.labelsize": TEXT, "axes.titlesize": TEXT, "xtick.labelsize": TICK, "ytick.labelsize": TICK,
+    "legend.fontsize": TICK, "axes.linewidth": 0.8, "xtick.major.width": 0.8, "ytick.major.width": 0.8,
     "xtick.major.size": 2.5, "ytick.major.size": 2.5, "axes.spines.top": False, "axes.spines.right": False,
     "axes.edgecolor": INK, "axes.labelcolor": INK, "xtick.color": INK, "ytick.color": INK, "text.color": INK,
     "legend.frameon": False, "pdf.fonttype": 42, "ps.fonttype": 42, "savefig.dpi": 600, "savefig.bbox": "standard",
@@ -76,8 +77,8 @@ BACKBONES = {
 # Fig. 3: where each group of points is named, (x, y, alignment) in data coordinates of panels (a) and (b).
 # The statics model is named right above its stars in (a), where the seeds' stars lie apart, and by a leader in (b),
 # where they coincide at d5 = 1.
-OUTPUT_LABELS = (((0.9395, 0.50, "right"), (0.9395, 0.80, "right"), (0.9066, 1.09, "center")),
-                 ((0.72, 0.425, "left"), (0.94, 1.21, "center"), (0.993, 0.74, "right")))
+OUTPUT_LABELS = (((0.9395, 0.55, "right"), (0.9395, 0.80, "right"), (0.8908, 1.09, "left")),
+                 ((0.725, 0.435, "left"), (0.905, 1.085, "right"), (0.993, 0.74, "right")))
 # The Transformer head whose network also reads the four chamber pressures |p_i|.
 CONTROL = "transformer_bounded_magnitude_head"
 # Output of each direct model at a fixed pose, read from the architecture (sequence/networks.py): the LSTM reads out a
@@ -101,9 +102,10 @@ def save(fig, name):
     plt.close(fig)
 
 
-def panel_label(ax, text):
-    """The panel's name above its axes, bold, as "(a) Name"; the figure title names the whole figure."""
-    ax.set_title(text, loc="left", fontsize=8, fontweight="bold", color=INK, pad=3)
+def panel_label(ax, text, pad=3):
+    """The panel's name above its axes, bold, as "(a) Name"; the figure title names the whole figure. pad (pt) leaves
+    room for a key between the name and the axes."""
+    ax.set_title(text, loc="left", fontsize=TEXT, fontweight="bold", color=INK, pad=pad)
 
 
 def number(value):
@@ -149,130 +151,113 @@ def draw_crane(a):
     a.axis("off")
 
     base = -1.25  # the pillar is cut short of its 1.75 m
-    a.plot([0.08, 0.05, -0.05, -0.08], [base, 0, 0, base], color=MUTED, lw=0.9)
-    a.plot([-0.3, 0.45], [base, base], color=MUTED, lw=1.4)
-    a.plot(*np.array([lift((-0.12, 0)), lift(crane.J2 + (0.06, 0))]).T, color=INK, lw=3.0, solid_capstyle="round")
-    a.plot(*np.array([j2, tilt((0.12, 0.30))]).T, color=MUTED, lw=0.9)
-    a.plot(*np.array([tilt((-0.15, 0.30)), tilt((1.75, 0.30))]).T, color=INK, lw=2.4, solid_capstyle="round")
+    a.plot([0.08, 0.05, -0.05, -0.08], [base, 0, 0, base], color=INK, lw=1.0)
+    a.plot([-0.3, 0.45], [base, base], color=INK, lw=1.6)
+    a.plot(*np.array([lift((-0.12, 0)), lift(crane.J2 + (0.06, 0))]).T, color=INK, lw=3.4, solid_capstyle="round")
+    a.plot(*np.array([j2, tilt((0.12, 0.30))]).T, color=INK, lw=1.0)
+    a.plot(*np.array([tilt((-0.15, 0.30)), tilt((1.75, 0.30))]).T, color=INK, lw=2.8, solid_capstyle="round")
     tip = tilt(crane.TIP)
-    a.plot(*np.array([tilt((1.55, 0.337)), tip]).T, color=MUTED, lw=1.4)
-    a.plot([tip[0], tip[0]], [tip[1], tip[1] - 0.18], color=MUTED, lw=0.6)
-    a.add_patch(plt.Circle((tip[0], tip[1] - 0.28), 0.10, color=LIGHT, zorder=3))
+    a.plot(*np.array([tilt((1.75, 0.30)), tip]).T, color=INK, lw=1.8, solid_capstyle="round")  # extension
+    a.plot([tip[0], tip[0]], [tip[1], tip[1] - 0.18], color=INK, lw=0.8)
+    a.add_patch(plt.Circle((tip[0], tip[1] - 0.28), 0.10, color=MUTED, zorder=3))
 
     rod = lift(crane.LIFT_ROD_PIN)
     pillar_pin = np.asarray(crane.PILLAR_PIN, float)
-    a.plot(*np.array([pillar_pin, rod]).T, color=MUTED, lw=2.2, solid_capstyle="butt")
+    a.plot(*np.array([pillar_pin, rod]).T, color=MUTED, lw=2.6, solid_capstyle="butt")
     jib_cylinder = lift((0.55, 0.23)), lift((2.60, 0.23))
-    a.plot(*np.array(jib_cylinder).T, color=MUTED, lw=1.9, solid_capstyle="butt")
-    a.plot(*np.array([jib_cylinder[1], tilt((-0.10, 0.30))]).T, color=MUTED, lw=0.7)
-    a.plot(*np.array([lift((0.55, 0.0)), jib_cylinder[0]]).T, color=MUTED, lw=0.9)  # its bracket on the lift boom
-    a.plot([0.06, pillar_pin[0]], [pillar_pin[1]] * 2, color=MUTED, lw=0.9)  # bracket of the cylinder base
+    a.plot(*np.array(jib_cylinder).T, color=MUTED, lw=2.3, solid_capstyle="butt")
+    a.plot(*np.array([jib_cylinder[1], tilt((-0.10, 0.30))]).T, color=INK, lw=0.9)
+    a.plot(*np.array([lift((0.55, 0.0)), jib_cylinder[0]]).T, color=INK, lw=1.0)  # its bracket on the lift boom
+    a.plot([0.06, pillar_pin[0]], [pillar_pin[1]] * 2, color=INK, lw=1.0)  # bracket of the cylinder base
     for p in (np.zeros(2), pillar_pin, rod, j2, jib_cylinder[0]):
-        a.plot(*p, "o", ms=2.8, mfc="white", mec=INK, mew=0.6, zorder=4)
+        a.plot(*p, "o", ms=3.4, mfc="white", mec=INK, mew=0.8, zorder=4)
 
     def note(xy, text, at, ha="left"):
-        a.annotate(text, xy, xytext=at, fontsize=7, ha=ha, va="center", linespacing=1.15,
-                   arrowprops=dict(arrowstyle="-", lw=0.5, color=MUTED, shrinkA=1, shrinkB=1.5))
+        a.annotate(text, xy, xytext=at, fontsize=TEXT, ha=ha, va="center", linespacing=1.15,
+                   arrowprops=dict(arrowstyle="-", lw=0.6, color=INK, shrinkA=1.5, shrinkB=1))
 
     gauge_lift, gauge_jib = lift((0.745, 0.0)), tilt(crane.JIB_SECTION)
     incl1, incl2 = lift((1.20, 0.06)), tilt((0.75, 0.38))
+    gauge = dict(marker="s", ms=5.0, color=INK, mec="white", mew=0.6)
+    inclinometer = dict(marker="D", ms=4.6, mfc="white", mec=INK, mew=1.0)
     for p in (gauge_lift, gauge_jib):
-        a.plot(*p, "s", ms=4.0, color=INK, mec="white", mew=0.5, zorder=5)
+        a.plot(*p, **gauge, zorder=5)
     for p in (incl1, incl2):
-        a.plot(*p, "D", ms=3.6, color=MUTED, mec="white", mew=0.5, zorder=5)
-    note((pillar_pin + rod) / 2, "Lift cylinder", (0.62, -0.95))
-    note((jib_cylinder[0] + jib_cylinder[1]) / 2, "Jib cylinder", (0.85, 1.42), ha="center")
-    note(gauge_lift, "Gauges 1, 4, 5", (0.62, -0.30))
-    note(incl1, "$\\theta_1$", (2.30, -0.02))
-    note(gauge_jib, "Gauge 2", (3.55, 1.05))
-    note(incl2, "$\\theta_2$", (3.75, 0.35))
-    a.text(tip[0], tip[1] - 0.45, "Payload", ha="center", va="top", fontsize=7)
-    a.plot(-0.45, -1.62, "D", ms=3.6, color=MUTED, mec="white", mew=0.5)
-    a.text(-0.32, -1.62, "Inclinometer", fontsize=7, va="center")
-    a.plot(1.55, -1.62, "s", ms=4.0, color=INK, mec="white", mew=0.5)
-    a.text(1.68, -1.62, "Strain gauge", fontsize=7, va="center")
-    a.update_datalim([(-0.6, -1.75), (4.3, 1.55)])
-    a.margins(0.02)
+        a.plot(*p, **inclinometer, zorder=5)
+    note((pillar_pin + rod) / 2, "Lift cylinder", (0.55, -0.98))
+    note((jib_cylinder[0] + jib_cylinder[1]) / 2, "Jib cylinder", (0.75, 1.55), ha="center")
+    note(gauge_lift, "Gauges 1, 4, 5", (0.55, -0.32))
+    note(incl1, "$\\theta_1$", (2.35, -0.10))
+    note(gauge_jib, "Gauge 2", (3.45, 1.12))
+    note(incl2, "$\\theta_2$", (3.75, 0.38))
+    a.text(tip[0], tip[1] - 0.48, "Payload", ha="center", va="top", fontsize=TEXT)
+    a.plot(-0.45, -1.72, **inclinometer)
+    a.text(-0.30, -1.72, "Inclinometer", fontsize=TEXT, va="center")
+    a.plot(1.75, -1.72, **gauge)
+    a.text(1.90, -1.72, "Strain gauge", fontsize=TEXT, va="center")
+    a.update_datalim([(-0.6, -1.9), (4.4, 1.7)])
+    a.margins(0.01)
 
 
-def box(ax, x, y, w, h, text, ec=INK, fc="white", fontsize=7.5, lw=0.8, weight="normal"):
+def box(ax, x, y, w, h, text, ec=INK):
     """A rounded box in mm with the text centred on its letters. va="center" centres the line box, which keeps a
     descender's depth below the baseline even where no letter descends, so the text is lowered by half that depth."""
-    ax.add_patch(FancyBboxPatch((x, y), w, h, boxstyle="round,pad=0,rounding_size=0.8", fc=fc, ec=ec, lw=lw,
+    ax.add_patch(FancyBboxPatch((x, y), w, h, boxstyle="round,pad=0,rounding_size=0.8", fc="white", ec=ec, lw=0.9,
                                 zorder=2))
-    lowered = offset_copy(ax.transData, fig=ax.figure, y=-0.11 * fontsize, units="points")
-    ax.text(x + w / 2, y + h / 2, text, ha="center", va="center", fontsize=fontsize, linespacing=1.2, zorder=3,
-            weight=weight, transform=lowered)
+    lowered = offset_copy(ax.transData, fig=ax.figure, y=-0.11 * TEXT, units="points")
+    ax.text(x + w / 2, y + h / 2, text, ha="center", va="center", fontsize=TEXT, linespacing=1.2, zorder=3,
+            transform=lowered)
 
 
 def arrow(ax, p, q, color=INK, style="-|>", connection="arc3"):
-    ax.add_patch(FancyArrowPatch(p, q, arrowstyle=f"{style},head_length=1.6,head_width=0.9", mutation_scale=1,
-                                 lw=0.7, color=color, shrinkA=0, shrinkB=0, connectionstyle=connection, zorder=3))
+    ax.add_patch(FancyArrowPatch(p, q, arrowstyle=f"{style},head_length=2.0,head_width=1.1", mutation_scale=1,
+                                 lw=0.9, color=color, shrinkA=0, shrinkB=0, connectionstyle=connection, zorder=3))
 
 
 def overview():
-    """Fig. 1 (full width) What is measured, the three strain estimates, and how they are scored.
+    """Fig. 1 (full width) What is measured and the three strain estimates.
     (a) The crane: the four chamber pressures of the two cylinders and the two boom inclinations are the inputs, the
     strain gauges the reference. (b) The statics model writes the strain at a fixed pose as linear in the pressures
     with pose-dependent coefficients; a sequence network either outputs the strain directly or, as the statics head,
     reads only the inclinations and the normalized pressures p/|p| and outputs coefficients G and a pose term H that the
-    pressures multiply outside the network. (c) Each strain estimate gives the damage D by rainflow counting and
-    Miner's rule; one payload is held out at a time and scored by the damage ratio against the gauges (the sequence
-    models only 95, 180 and 278 kg, since 148 kg has two runs); 278 kg is heavier than any payload in its training."""
-    W, H = 160, 55  # lanes and boxes below are placed for this height
+    pressures multiply outside the network. Eq. (1) and section 2.3 define the damage test that scores them."""
+    W, H = 160, 57  # the lanes and boxes below are placed for this size, in mm
     fig = plt.figure(figsize=(W * MM, H * MM), layout="none")
     ax = fig.add_axes((0, 0, 1, 1))
     ax.set_xlim(0, W)
     ax.set_ylim(0, H)
     ax.axis("off")
-    top = H - 2
-    title = {"fontsize": 8, "weight": "bold", "va": "top"}
+    top = H - 1.5
+    title = {"fontsize": TEXT, "weight": "bold", "va": "top"}
 
     ax.text(1, top, "(a) Crane and sensors", **title)
-    crane = fig.add_axes((0.0, 0.02, 51 / W, (H - 8) / H))
-    draw_crane(crane)
+    crane_axes = fig.add_axes((0.0, 4 / H, 64 / W, 47 / H))  # the crane fills 64 mm of width at 47 mm of height
+    draw_crane(crane_axes)
 
-    x0 = 55
+    x0 = 68
     ax.text(x0, top, "(b) Strain estimates", **title)
-    lanes = {"Statics model": (41.5, STATICS), "Direct output of a sequence network": (28, MUTED),
-             "Statics head of the same network": (14.5, HEAD)}
+    lanes = {"Statics model": (42, STATICS), "Direct output of a sequence network": (27, DIRECT),
+             "Statics head of the same network": (12, HEAD)}
+    half = 4.5  # half the height of a lane's boxes
     for name, (y, color) in lanes.items():
-        ax.text(x0, y + 4.6, name, fontsize=7.5, weight="bold", color=color, va="bottom")
-        box(ax, x0, y - 3.8, 11, 7.6, "$p$, $\\theta$")
+        ax.text(x0, y + half + 0.8, name, fontsize=TEXT, weight="bold", color=color, va="bottom")
+        box(ax, x0, y - half, 12, 2 * half, "$p$, $\\theta$")
     y = lanes["Statics model"][0]
-    arrow(ax, (x0 + 11, y), (x0 + 15, y))
-    box(ax, x0 + 15, y - 3.8, 49, 7.6, "$\\varepsilon_j = \\Sigma_i\\, g_{ij}(\\theta)\\, p_i + h_j(\\theta)$",
+    arrow(ax, (x0 + 12, y), (x0 + 16, y))
+    box(ax, x0 + 16, y - half, 72, 2 * half, "$\\varepsilon_j = \\Sigma_i\\, g_{ij}(\\theta)\\, p_i + h_j(\\theta)$",
         ec=STATICS)
     y = lanes["Direct output of a sequence network"][0]
-    arrow(ax, (x0 + 11, y), (x0 + 15, y))
-    box(ax, x0 + 15, y - 3.8, 49, 7.6, "Network outputs $\\varepsilon_j$", ec=DIRECT)
+    arrow(ax, (x0 + 12, y), (x0 + 16, y))
+    box(ax, x0 + 16, y - half, 72, 2 * half, "Network outputs $\\varepsilon_j$", ec=DIRECT)
     y = lanes["Statics head of the same network"][0]
-    arrow(ax, (x0 + 11, y), (x0 + 21, y))
-    ax.text(x0 + 16, y + 0.8, "$\\theta$, $p/|p|$", fontsize=7, ha="center", va="bottom", color=MUTED)
-    box(ax, x0 + 21, y - 3.8, 18, 7.6, "Network\noutputs $G_{ij}$, $H_j$", ec=HEAD)
-    arrow(ax, (x0 + 39, y), (x0 + 43, y), color=HEAD)
-    box(ax, x0 + 43, y - 3.8, 21, 7.6, "$\\varepsilon_j = \\Sigma_i\\, G_{ij}\\, p_i + H_j$", ec=HEAD)
-    arrow(ax, (x0 + 5.5, y - 3.8), (x0 + 53.5, y - 3.8), color=HEAD, connection="arc3,rad=0.16")
-    ax.text(x0 + 29.5, y - 10.4, "Pressure bypass", fontsize=7, ha="center", va="center", color=HEAD)
+    arrow(ax, (x0 + 12, y), (x0 + 23, y), color=HEAD)
+    ax.text(x0 + 17.5, y + 0.9, "$\\theta$, $p/|p|$", fontsize=TEXT, ha="center", va="bottom", color=HEAD)
+    box(ax, x0 + 23, y - half, 26, 2 * half, "Network\noutputs $G_{ij}$, $H_j$", ec=HEAD)
+    arrow(ax, (x0 + 49, y), (x0 + 54, y), color=HEAD)
+    box(ax, x0 + 54, y - half, 34, 2 * half, "$\\varepsilon_j = \\Sigma_i\\, G_{ij}\\, p_i + H_j$", ec=HEAD)
+    arrow(ax, (x0 + 6, y - half), (x0 + 71, y - half), color=HEAD, connection="arc3,rad=0.1")
+    ax.text(x0 + 38.5, y - half - 5.5, "Pressure bypass", fontsize=TEXT, ha="center", va="center", color=HEAD)
 
-    x1 = 126
-    collect = x0 + 67.5
-    for y, _ in lanes.values():
-        ax.plot([x0 + 64, collect], [y, y], color=INK, lw=0.7)
-    ax.plot([collect, collect], [lanes["Statics head of the same network"][0], lanes["Statics model"][0]], color=INK,
-            lw=0.7)
-    arrow(ax, (collect, 41.5), (x1, 41.5))
-    ax.text(x1, top, "(c) Damage test", **title)
-    box(ax, x1, 37, 33, 9, "Rainflow counting and\nMiner's rule: damage $D$")
-    arrow(ax, (x1 + 16.5, 37), (x1 + 16.5, 34))
-    box(ax, x1, 26, 33, 8, "Damage ratio\n$R = \\Sigma D_{\\mathrm{est}} \\,/\\, \\Sigma D_{\\mathrm{meas}}$")
-    ax.text(x1, 22.6, "Payload held out in turn", fontsize=7.5, va="center")
-    for k, payload in enumerate((95, 148, 180, 278)):
-        heavy = payload == 278
-        box(ax, x1 + (k % 2) * 17, 15.6 - (k // 2) * 5.6, 16, 4.6, f"{payload} kg", fontsize=7,
-            lw=1.4 if heavy else 0.8, weight="bold" if heavy else "normal")
-    ax.text(x1, 8.4, "148 kg: statics model only\n278 kg: beyond training payloads", fontsize=7, va="top",
-            linespacing=1.15)
     save(fig, "overview")
 
 
@@ -288,20 +273,23 @@ def validation():
     pass_rate = pd.read_csv(RESULTS / "statics" / "fresh_draws_summary.csv")
     offsets = dict(zip(CELLS, (-0.27, -0.09, 0.09, 0.27)))
 
-    fig, (a, b) = plt.subplots(2, 1, figsize=(COLUMN, 65 * MM), height_ratios=(1.6, 1))
+    fig, (a, b) = plt.subplots(2, 1, figsize=(COLUMN, 68 * MM), height_ratios=(1.45, 1))
     fig.get_layout_engine().set(hspace=0.16)  # room between (a)'s group labels and (b)'s name
     a.axhspan(0.9, 1.1, color=BAND, lw=0, zorder=0)
     for level in (0.8, 1.2):
         a.axhline(level, color=MUTED, lw=0.6, ls=(0, (1, 1.5)), zorder=1)
     a.axhline(1.0, color=MUTED, lw=0.7, zorder=1)
-    a.set_ylim(0.72, 1.38)
-    for level, text in ((1.1, "±10 %"), (1.2, "±20 %")):  # the calibration criterion's two intervals, labelled once
-        a.text(1.0, level, text, transform=a.get_yaxis_transform(), ha="right", va="bottom", fontsize=7,
-               color=MUTED)
+    a.set_ylim(0.69, 1.38)
+    # the calibration criterion's two intervals, labelled once at the right end of their upper lines
+    intervals = a.twinx()
+    intervals.set_ylim(a.get_ylim())
+    intervals.set_yticks([1.1, 1.2], ["±10 %", "±20 %"])
+    intervals.tick_params(length=0, pad=1.5)
+    intervals.spines[:].set_visible(False)
     a.set_ylabel("Damage ratio")
 
     payloads = sorted(per_payload.payload.unique())
-    groups = ([(f"{P} kg", x, per_payload[per_payload.payload == P]) for x, P in enumerate(payloads)]
+    groups = ([(str(P), x, per_payload[per_payload.payload == P]) for x, P in enumerate(payloads)]
               + [(mode.capitalize(), len(payloads) + 0.7 + 1.35 * k, per_mode[per_mode["mode"] == mode])
                  for k, mode in enumerate(("step", "trajectory"))])
     for _, x, rows in groups:
@@ -311,14 +299,18 @@ def validation():
     a.set_xticks([x for _, x, _ in groups], [label for label, _, _ in groups])
     a.set_xlim(-0.5, groups[-1][1] + 0.75)
     a.axvline(len(payloads) - 0.2, color=GRID, lw=0.6)
-    for text, x in (("Held-out payload", (len(payloads) - 1) / 2), ("Run type", len(payloads) + 1.375)):
+    for text, x in (("Held-out payload (kg)", (len(payloads) - 1) / 2), ("Run type", len(payloads) + 1.375)):
         a.annotate(text, (x, 0), xycoords=("data", "axes fraction"), xytext=(0, -12), textcoords="offset points",
-                   ha="center", va="top", fontsize=8)
+                   ha="center", va="top", fontsize=TEXT)
     a.tick_params(axis="x", length=0)
-    panel_label(a, "(a) Held-out damage ratio")
-    handles = [Line2D([], [], **cell_style(fc, m)) for fc, m in CELLS]
-    fig.legend(handles, [f"{fc} Hz, $m$ = {m}" for fc, m in CELLS], ncol=4, loc="outside upper center",
-               handletextpad=0.1, columnspacing=0.7, borderaxespad=0.1)
+    # the key sits at the top right of (a), between the panel's name and the axes, 3 pt above the axes
+    by_row = [CELLS[k] for k in (0, 2, 1, 3)]  # the key fills its columns top to bottom; rows follow each cluster
+    handles = [Line2D([], [], **cell_style(fc, m)) for fc, m in by_row]
+    key = a.legend(handles, [f"{fc} Hz, $m$ = {m}" for fc, m in by_row], ncol=2, loc="lower right",
+                   bbox_to_anchor=(1, 1), bbox_transform=offset_copy(a.transAxes, fig=fig, y=3, units="points"),
+                   borderpad=0, borderaxespad=0, handlelength=1, handletextpad=0.6, columnspacing=1.2)
+    fig.draw_without_rendering()
+    panel_label(a, "(a) Held-out damage ratio", pad=3 + key.get_window_extent().height * 72 / fig.dpi + 2)
 
     rate = pass_rate.groupby("calibration_runs").pass_rate_30.agg(["min", "max"]) * 100
     for K, (low, high) in rate.iterrows():
@@ -328,13 +320,12 @@ def validation():
     b.set_xticks(rate.index)
     b.set_xlim(rate.index[0] - 2.5, rate.index[-1] + 2.5)
     b.set_xlabel("Gauged calibration runs $K$")
-    b.set_ylabel("Groups meeting\nthe criterion (%)")
+    b.set_ylabel("Passing (%)")
     b.axvline(20, color=MUTED, lw=0.6, ls=(0, (1, 1.5)), zorder=0)
-    b.text(20.6, 8, "20 runs", fontsize=7, color=MUTED, va="bottom")
+    b.text(20.6, 8, "Selected $K$", fontsize=TICK, va="bottom")
     first = rate.iloc[0]
     b.annotate("Two draw sets", (rate.index[0] + 0.3, first.mean()), xytext=(rate.index[0] + 1.6, first.mean()),
-               fontsize=7, color=MUTED, va="center",
-               arrowprops=dict(arrowstyle="-", lw=0.5, color=MUTED, shrinkA=1, shrinkB=0))
+               fontsize=TICK, va="center", arrowprops=dict(arrowstyle="-", lw=0.6, color=INK, shrinkA=1, shrinkB=0))
     panel_label(b, "(b) Calibration runs")
     save(fig, "validation")
 
@@ -353,9 +344,9 @@ def head_effect():
     points = heavy.merge(near, on=["model", "seed"]).merge(d5, on=["model", "seed"], how="left")
     points.loc[points.model == "M0", "d5"] = 1.0  # d5 is relative to the statics model
 
-    W, H = 80, 77  # mm; the axes are placed by hand so that the legend of shapes sits above both panels
+    W, H = 80, 76  # mm; the axes are placed by hand so that the legend of shapes sits above both panels
     fig = plt.figure(figsize=(W * MM, H * MM), layout="none")
-    axes = [fig.add_axes((14 / W, bottom / H, 63 / W, 20.5 / H)) for bottom in (47, 9.5)]
+    axes = [fig.add_axes((14 / W, bottom / H, 63 / W, 19 / H)) for bottom in (46.5, 10)]
     for ax, x, label in zip(axes, ("r2_near", "d5"), ("Strain $R^2$, mean of 95 kg and 180 kg held out",
                                                        f"Damage gain $d_5$ at $s$ = {SCALE}")):
         ax.axhspan(*ALLOWANCE_BAND, color=BAND, lw=0, zorder=0)
@@ -382,24 +373,24 @@ def head_effect():
     panel_label(axes[1], "(b) Damage gain")
     # Each group named where it lies (data coordinates of the label's anchor), and the allowance band once.
     for ax, labels in zip(axes, OUTPUT_LABELS):
-        for text, (x, y, ha), color in zip(("Direct outputs", "Statics heads"), labels, (DIRECT, HEAD)):
-            ax.text(x, y, text, ha=ha, va="center", fontsize=7, color=color, fontweight="bold")
+        direct = "Direct\noutputs" if ax is axes[0] else "Direct outputs"
+        for text, (x, y, ha), color in zip((direct, "Statics heads"), labels, (DIRECT, HEAD)):
+            ax.text(x, y, text, ha=ha, va="center", fontsize=TICK, color=color, fontweight="bold")
         x, y, ha = labels[2]
         star = statics.iloc[0]
         ax.annotate("Statics model", (star.r2_near if ax is axes[0] else star.d5, star.all_m5), xytext=(x, y),
-                    ha=ha, va="center", fontsize=7, color=STATICS, fontweight="bold",
-                    arrowprops=None if ax is axes[0] else dict(arrowstyle="-", lw=0.5, color=STATICS, shrinkA=1,
+                    ha=ha, va="center", fontsize=TICK, color=STATICS, fontweight="bold",
+                    arrowprops=None if ax is axes[0] else dict(arrowstyle="-", lw=0.6, color=STATICS, shrinkA=1,
                                                                shrinkB=1.5),
                     zorder=6)  # the leader runs over the heads' markers to the star
     low, high = ALLOWANCE_BAND
-    axes[0].text(0.9395, 1.21, f"Allowance band [{low}, {high}]", ha="right", va="center", fontsize=7,
-                 color=MUTED)
+    axes[0].text(0.9398, 1.21, f"Allowance band [{low}, {high}]", ha="right", va="center", fontsize=TICK)
+    axes[1].text(0.67, 1.21, "Lines: same model and seed", ha="left", va="center", fontsize=TICK, color=MUTED)
     axes[1].axvline(1.0, color=MUTED, lw=0.7, zorder=0)  # d5 = 1: the output grows as much as the statics model's
-    axes[1].text(0.975, 0.52, "Lines: same model and seed", ha="right", va="center", fontsize=6.5, color=MUTED)
     shapes = [Line2D([], [], ls="none", marker=marker, ms=4.2, mfc=MUTED, mec=MUTED, mew=0.4)
               for _, _, marker in BACKBONES.values()]
     fig.legend(shapes, list(BACKBONES), ncol=len(shapes), loc="upper center", bbox_to_anchor=(0.5, (H - 0.5) / H),
-               handlelength=1.0, handletextpad=0.3, columnspacing=0.75, borderaxespad=0, borderpad=0)
+               handlelength=0.7, handletextpad=0.1, columnspacing=0.35, borderaxespad=0, borderpad=0)
     save(fig, "head_effect")
 
 
