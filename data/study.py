@@ -4,12 +4,13 @@ Calibration draws and hold-out splits refer to runs by their index in this list.
 """
 import os
 from dataclasses import dataclass
+from functools import partial
 from multiprocessing import get_context
 
 import numpy as np
 
 from data.reference import reference_strain
-from data.runs import RUN6, Run, read_run, run_paths
+from data.runs import INCLINOMETER_CUTOFF, RUN6, Run, read_run, run_paths
 
 WORKERS = len(os.sched_getaffinity(0))  # process-pool size: the CPUs this process may run on, as set by taskset
 
@@ -42,12 +43,14 @@ def held_out(payload, held):
     return np.flatnonzero(payload != held).tolist(), np.flatnonzero(payload == held).tolist()
 
 
-def run_with_reference(path):
-    run = read_run(path)
+def run_with_reference(path, cutoff):
+    run = read_run(path, cutoff)
     return run, reference_strain(run.signals)
 
 
-def load_study(workers):
+def load_study(workers, cutoff=INCLINOMETER_CUTOFF):
+    """Every run with its boom angles low-passed at `cutoff` Hz (data.runs.boom_angle). The reference strain does not
+    depend on the angles."""
     with get_context("fork").Pool(workers) as pool:
-        loaded = pool.map(run_with_reference, run_paths())
+        loaded = pool.map(partial(run_with_reference, cutoff=cutoff), run_paths())
     return Study(runs=[run for run, _ in loaded], strain=[strain for _, strain in loaded])

@@ -187,6 +187,22 @@ def test_five_seed_check_from_stored_scores():
     assert in_band[heads].sum() == 25 and in_band[controls].sum() == 4
 
 
+def test_cutoff_scores_from_stored_scores():
+    """results/sequence/cutoff.csv: with the inclinometer low-pass at 1 Hz or none, the five statics heads estimate
+    0.842-0.998 of the 278 kg measured damage at m = 5 and the five direct outputs 0.447-0.764 (every seed); on the
+    180 kg fold the four heads other than the LSTM head over-estimate run 6 at least 4.52-fold (1 Hz) and 1.73-fold
+    (none)."""
+    T = pd.read_csv(ROOT / "results" / "sequence" / "cutoff.csv")
+    heavy = T[T.fold == 278]
+    heads, direct = heavy[heavy.model.isin(HEADS)].all_m5, heavy[heavy.model.isin(DIRECT)].all_m5
+    assert len(heads) == len(direct) == 30
+    assert np.allclose([heads.min(), heads.max(), direct.min(), direct.max()], [0.842, 0.998, 0.447, 0.764],
+                       rtol=0, atol=5e-4)
+    four = T[(T.fold == 180) & T.model.isin([m for m in HEADS if m != "lstm_head"])]
+    run6 = four.groupby("angle_cutoff").run6_all_m5.min()
+    assert np.allclose(run6[["1 Hz", "none"]].values, [4.52, 1.73], rtol=0, atol=5e-3)
+
+
 def test_heads_recover_on_180kg_without_run6():
     """results/sequence/head_coefficients.csv: over the 180 kg runs other than run 6, the four heads other than the
     LSTM head estimate 0.995-1.107 of the measured damage at m = 5 (every seed)."""

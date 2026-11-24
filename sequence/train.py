@@ -25,6 +25,7 @@ import numpy as np
 import torch
 from torch import nn
 
+from data.runs import INCLINOMETER_CUTOFF
 from data.study import WORKERS, held_out, load_study
 from sequence.models import MODELS, channel_fingerprint, channels
 from sequence.networks import windowed
@@ -38,9 +39,13 @@ LEARNING_RATE, WEIGHT_DECAY = 1e-3, 1e-2
 
 def deterministic_cuda():
     """Deterministic CUDA kernels in full float32 (TF32 off), for every stage that evaluates a model on the GPU; cuBLAS
-    reads its workspace setting at its first call."""
+    reads its workspace setting at its first call. Deterministic mode would also fill every new buffer before use, which
+    only matters to a kernel that reads memory it has not written: retrained without the fill, the models of the 180 and
+    278 kg folds reproduce every score of results/sequence/ratio.csv exactly, and the fill took a tenth to a third of
+    each training step."""
     os.environ["CUBLAS_WORKSPACE_CONFIG"] = ":4096:8"
     torch.use_deterministic_algorithms(True)
+    torch.utils.deterministic.fill_uninitialized_memory = False
     torch.backends.cuda.matmul.allow_tf32 = False
     torch.backends.cudnn.allow_tf32 = False
 
@@ -156,12 +161,12 @@ def train(model, seed, fold, inputs, target, payload, device, steps):
     return record, best_state
 
 
-def train_jobs(jobs):
+def train_jobs(jobs, cutoff=INCLINOMETER_CUTOFF):
     """Train every job (name, seed, fold, make_model, steps) whose record is not stored yet, one after another on the
-    GPU, each stored under its name."""
+    GPU, each stored under its name, on the boom angles low-passed at `cutoff` Hz (data.runs.boom_angle)."""
     device = torch.device("cuda")
     deterministic_cuda()
-    study = load_study(WORKERS)
+    study = load_study(WORKERS, cutoff)
     run_channels = [channels(r) for r in study.runs]
     # The strain is rounded to float32, as the channels are (sequence/models.py), before its statistics are taken.
     run_strain = [y.astype(np.float32).astype(float) for y in study.strain]
@@ -175,9 +180,15 @@ def train_jobs(jobs):
         t0 = time.time()
         model, inputs, target = standardised_model(make_model, seed, fold, run_channels, run_strain, study.payload)
         record, state = train(model, seed, fold, inputs, target, study.payload, device, steps)
-        np.savez_compressed(models_dir() / f"{stored}.npz", **record, channel_fingerprint=fingerprint)
-        torch.save(dict(state_dict=state, channel_fingerprint=fingerprint, device=device.type),
-                   models_dir() / f"{stored}.pt")
+        # The record marks a finished job, so it is written whole under a temporary name and moved into place once
+        # both files are on disk: a run cut off while writing leaves no record, and the job is trained again.
+        with open(models_dir() / f"{stored}.pt", "wb") as file:
+            torch.save(dict(state_dict=state, channel_fingerprint=fingerprint, device=device.type), file)
+            os.fsync(file.fileno())
+        with open(models_dir() / f"{stored}.part.npz", "wb") as file:
+            np.savez_compressed(file, **record, channel_fingerprint=fingerprint)
+            os.fsync(file.fileno())
+        os.replace(models_dir() / f"{stored}.part.npz", models_dir() / f"{stored}.npz")
         best = record["history"][np.argmin(record["history"][:, 3])]
         print(f"{time.strftime('%H:%M:%S')} {stored} [{device.type}]: {record['parameters']} parameters, best "
               f"validation MSE {best[3]:.4f} at step {best[0]:.0f}, {(time.time() - t0) / 60:.1f} min", flush=True)

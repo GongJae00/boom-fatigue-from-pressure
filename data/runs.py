@@ -22,7 +22,7 @@ INCLINOMETERS = ["Incl1[deg]", "Incl2[deg]"]
 GYROS = ["LiftGyrZ[degps]", "JibGyrZ[degps]"]
 VALVE_COMMANDS = ["Ulift[V]", "Ujib[V]"]
 RUN6 = "070825-0930_TH1-17_TH2-90_dU-2_4"  # name of run 6, the only 2.4 V lift-valve step (180 kg)
-INCLINOMETER_LOWPASS = butter(2, 2 / (SAMPLE_RATE / 2), "low")  # 2nd-order Butterworth, 2 Hz
+INCLINOMETER_CUTOFF = 2.0  # Hz, the inclinometer low-pass of every reported result (boom_angle)
 
 # Glitch rule per inclinometer: its boom's gyro, the departure from the gyro reference that marks a glitch (above the
 # inclinometer's dynamic error, about 35 and 85 deg), and the departure of ordinary agreement (pooled 99th percentile).
@@ -90,9 +90,19 @@ def despike(inclinometer, gyro_rate, glitch_departure, agreement):
     return np.interp(np.arange(len(inclinometer)), valid, np.unwrap(inclinometer[valid], period=360))
 
 
-def boom_angle(inclinometer, gyro_rate, glitch_departure, agreement):
-    """Boom angle in degrees from an inclinometer record: despiked against the boom's gyro, 2 Hz zero-phase low-pass,
-    wrapped.
+def cutoff_label(cutoff):
+    """The inclinometer cut-off as the result files write it: "2 Hz", or "none" for no low-pass."""
+    return "none" if cutoff is None else f"{cutoff:g} Hz"
+
+
+def inclinometer_lowpass(cutoff):
+    """The inclinometer low-pass at `cutoff` Hz, a 2nd-order Butterworth, as (b, a)."""
+    return butter(2, cutoff / (SAMPLE_RATE / 2), "low")
+
+
+def boom_angle(inclinometer, gyro_rate, glitch_departure, agreement, cutoff=INCLINOMETER_CUTOFF):
+    """Boom angle in degrees from an inclinometer record: despiked against the boom's gyro, zero-phase low-pass at
+    `cutoff` Hz (2 Hz in every reported result; None leaves the despiked angle unfiltered), wrapped.
 
     The low-pass (2nd-order Butterworth, filtfilt) attenuates the inclinometer's dynamic error, which the despike
     leaves in place. Its cutoff sits above the gyro pose bandwidth (99.9 % of the gyro-integrated angle power lies below
@@ -104,7 +114,10 @@ def boom_angle(inclinometer, gyro_rate, glitch_departure, agreement):
     The filtered angle is wrapped back to [-180, 180) degrees, the range of the record, for models that read degrees
     directly.
     """
-    return wrap(filtfilt(*INCLINOMETER_LOWPASS, despike(inclinometer, gyro_rate, glitch_departure, agreement)))
+    angle = despike(inclinometer, gyro_rate, glitch_departure, agreement)
+    if cutoff is not None:
+        angle = filtfilt(*inclinometer_lowpass(cutoff), angle)
+    return wrap(angle)
 
 
 def read_frames(path):
@@ -119,8 +132,9 @@ def read_frames(path):
     return d[new_frame].reset_index(drop=True)
 
 
-def read_run(path):
-    """One run (read_frames) with both inclinometers turned into boom angles (boom_angle) with their own boom's gyro.
+def read_run(path, cutoff=INCLINOMETER_CUTOFF):
+    """One run (read_frames) with both inclinometers turned into boom angles (boom_angle, low-pass at `cutoff` Hz) with
+    their own boom's gyro.
 
     Every consumer of the angles (statics model, sequence models) reads the filtered angles, in calibration and
     prediction alike.
@@ -129,7 +143,7 @@ def read_run(path):
     name = path.name
     signals = {c: d[c].values.astype(float) for c in d.columns[1:]}
     for c, (gyro, glitch_departure, agreement) in GLITCH_RULE.items():
-        signals[c] = boom_angle(signals[c], signals[gyro], glitch_departure, agreement)
+        signals[c] = boom_angle(signals[c], signals[gyro], glitch_departure, agreement, cutoff)
     return Run(name=name, payload=payload(name), mode="step" if "TH1" in name else "trajectory",
                time_ns=d.iloc[:, 0].values.astype(np.int64), signals=signals)
 

@@ -1,4 +1,4 @@
-"""The boom-angle spectrum from the gyros, against the 2 Hz inclinometer low-pass (data.runs.INCLINOMETER_LOWPASS).
+"""The boom-angle spectrum from the gyros, against the 2 Hz inclinometer low-pass (data.runs.INCLINOMETER_CUTOFF).
 
 pose bandwidth   Per boom, the frequencies below which 95, 99 and 99.9 % of the boom angle's power lies, the angle's
                  spectrum taken from its gyro rate: the rate's spectrum, averaged over 2048-sample Hann segments with
@@ -16,7 +16,7 @@ import numpy as np
 import pandas as pd
 from scipy.signal import freqz
 
-from data.runs import GYROS, INCLINOMETER_LOWPASS, SAMPLE_RATE
+from data.runs import GYROS, INCLINOMETER_CUTOFF, SAMPLE_RATE, inclinometer_lowpass
 from data.study import WORKERS, load_study
 
 RESULTS = Path(__file__).resolve().parents[1] / "results" / "data"
@@ -52,7 +52,7 @@ def run6_vibration(run):
     rows = []
     for boom, gyro in zip(("lift boom", "jib"), GYROS):
         peak = f[above][np.argmax(rate_spectrum(np.asarray(run.signals[gyro], float))[above])]
-        _, response = freqz(*INCLINOMETER_LOWPASS, worN=[peak], fs=SAMPLE_RATE)
+        _, response = freqz(*inclinometer_lowpass(INCLINOMETER_CUTOFF), worN=[peak], fs=SAMPLE_RATE)
         rows.append(dict(boom=boom, gyro=gyro, frequency=peak, amplitude_passed=np.abs(response[0]) ** 2))
     return pd.DataFrame(rows)
 

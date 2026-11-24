@@ -1,5 +1,6 @@
 """The reported numbers, recomputed from the raw data to the precision each docstring states."""
 from multiprocessing import get_context
+from pathlib import Path
 
 import numpy as np
 import pandas as pd
@@ -16,6 +17,7 @@ from data.runs import LIFT_GAUGES
 from data.study import WORKERS
 from sequence.composition import coverage_table
 from statics.calibration import calibrated_damage, converged
+from statics.cutoff import ANGLE_CUTOFFS, cutoff_rows
 from statics.fresh_draws import DRAWS, pass_rate
 from statics.lines import statics_lines
 from statics.model import statics_model
@@ -164,6 +166,20 @@ def test_run6_vibration_passed_by_the_inclinometer_low_pass(study):
     V = run6_vibration(study.runs[study.run6])
     assert np.allclose(V.frequency, 1.606, rtol=0, atol=0.03)
     assert np.allclose(V.amplitude_passed, 0.708, rtol=0, atol=0.002)
+
+
+def test_statics_ratio_under_other_inclinometer_cutoffs():
+    """results/statics/cutoff.csv: with the inclinometer low-pass at 1, 1.5, 2, 3 or 5 Hz or none, the statics model's
+    held-out ratio over each run type and over 278 kg stays within 0.9094-1.0529 at fc 2 and 5 Hz and m = 3 and 5,
+    while over 180 kg it spans 0.7357-0.9646 and over run 6 alone 0.5254-1.2096. The 2 Hz rows of the run types are
+    the reported ratios (results/statics/ratio.csv)."""
+    T = pd.DataFrame([row for cutoff in ANGLE_CUTOFFS for row in cutoff_rows(cutoff)])
+    spread = {runs: (T[T.runs.isin(runs)].ratio.min(), T[T.runs.isin(runs)].ratio.max())
+              for runs in (("step", "trajectory", "278 kg"), ("180 kg",), ("run 6",))}
+    assert np.allclose(list(spread.values()), [[0.9094, 1.0529], [0.7357, 0.9646], [0.5254, 1.2096]], rtol=0, atol=5e-5)
+    reported = pd.read_csv(Path(__file__).resolve().parents[1] / "results" / "statics" / "ratio.csv").ratio
+    at_2Hz = T[(T.angle_cutoff == "2 Hz") & T.runs.isin(["step", "trajectory"])].ratio
+    assert np.allclose(at_2Hz.values, reported.values, rtol=0, atol=1e-12)
 
 
 def test_pressure_composition_within_the_training_range(study):
