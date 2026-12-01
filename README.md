@@ -9,7 +9,7 @@ via a Statics-Based Output Structure</h2>
 조영재 (YoungJae Cho)<sup>1</sup> · 김대열 (DaeYeol Kim)<sup>2,&#42;</sup><br>
 <sup>1</sup>울산대학교 전기전자컴퓨터공학부 · <sup>2</sup>울산대학교 ICT융합학부 · <sup>&#42;</sup>교신저자
 
-『드라이브·컨트롤』(Journal of Drive and Control) 투고 논문
+『드라이브·컨트롤』(Journal of Drive and Control) 제23권 제4호, 2026년 12월
 
 </div>
 
