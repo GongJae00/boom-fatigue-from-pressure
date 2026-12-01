@@ -310,7 +310,8 @@ def validation():
                    bbox_to_anchor=(1, 1), bbox_transform=offset_copy(a.transAxes, fig=fig, y=3, units="points"),
                    borderpad=0, borderaxespad=0, handlelength=1, handletextpad=0.6, columnspacing=1.2)
     fig.draw_without_rendering()
-    panel_label(a, "(a) Held-out damage ratio", pad=3 + key.get_window_extent().height * 72 / fig.dpi + 2)
+    # the name's baseline 6 pt above the key, so that its descenders clear the key's top row by about 4 pt
+    panel_label(a, "(a) Held-out damage ratio", pad=3 + key.get_window_extent().height * 72 / fig.dpi + 6)
 
     rate = pass_rate.groupby("calibration_runs").pass_rate_30.agg(["min", "max"]) * 100
     for K, (low, high) in rate.iterrows():
